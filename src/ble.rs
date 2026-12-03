@@ -37,7 +37,7 @@ use btleplug::platform::{Manager, Peripheral};
 use futures::{Stream, StreamExt};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::time;
 use uuid::Uuid;
@@ -293,7 +293,7 @@ async fn driver_loop(
                     state_send(BleState::Error(format!(
                         "trainer notifications unavailable: {e}"
                     )));
-                    return;
+                    break;
                 }
             },
             None => futures::stream::pending().boxed(),
@@ -305,7 +305,7 @@ async fn driver_loop(
                     state_send(BleState::Error(format!(
                         "strap notifications unavailable: {e}"
                     )));
-                    return;
+                    break;
                 }
             },
             None => futures::stream::pending().boxed(),
@@ -318,6 +318,7 @@ async fn driver_loop(
         // ramp when the ERG target *changes* (the UI re-sends the target every
         // second, and re-ramping a static target would never converge).
         let mut last_written: Option<u16> = None;
+        let mut last_telemetry: Option<Instant> = None;
 
         // While a strap is feeding HR readings it is authoritative; if it drops
         // we let the trainer's own HR (rare) take over again.
@@ -329,6 +330,7 @@ async fn driver_loop(
                 maybe = trainer_stream.next() => {
                     match maybe {
                         Some(n) => {
+                            last_telemetry = Some(Instant::now());
                             handle_notification(&n, &tel_tx, &crank, strap_hr_active).await
                         }
                         None => {
@@ -341,6 +343,7 @@ async fn driver_loop(
                 maybe = strap_stream.next() => {
                     match maybe {
                         Some(n) => {
+                            last_telemetry = Some(Instant::now());
                             if n.uuid == HRM_UUID && let Some(hr) = parse_hr(&n.value) {
                                 strap_hr_active = true;
                                 let _ = tel_tx
@@ -378,10 +381,13 @@ async fn driver_loop(
                             if last_written == Some(w) {
                                 continue;
                             }
-                            match ramp_target(p, &trainer_subscriptions, last_written, w).await {
-                                Ok(()) => last_written = Some(w),
-                                Err(e) => state_send(BleState::Error(format!("ERG failed: {e}"))),
-                            }
+    match ramp_target(p, &trainer_subscriptions, last_written, w).await {
+        Ok(()) => last_written = Some(w),
+        Err(e) => {
+            state_send(BleState::Error(format!("ERG failed: {e}")));
+            break;
+        }
+    }
                         }
                         Some(BleCommand::Disconnect) | Some(BleCommand::Scan) => {
                             if let Some(p) = trainer_p.as_ref() {
@@ -397,8 +403,20 @@ async fn driver_loop(
                     }
                 }
                 // Heartbeat so we can report a healthy "connected" state
-                // periodically with both device names.
+                // periodically with both device names. If we've gone silent for
+                // too long the trainer has likely dropped without the stream
+                // closing — tear down and reconnect rather than showing stale
+                // power forever.
                 _ = time::sleep(Duration::from_secs(5)) => {
+                    let stale = last_telemetry
+                        .map(|t| t.elapsed() > Duration::from_secs(30))
+                        .unwrap_or(false);
+                    if stale {
+                        state_send(BleState::Error(
+                            "Trainer silent — reconnecting".into(),
+                        ));
+                        break;
+                    }
                     state_send(BleState::Connected {
                         trainer: trainer_name.clone(),
                         strap: strap_name.clone(),

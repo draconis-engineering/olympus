@@ -29,8 +29,8 @@ use super::app::Screen;
 * ---------------------------------------------------------------------------
 */
 
-/// Radius of a closed loop: `count > 0` guarantees wrapping indexes stay in
-/// range. All our menus have at least one entry, so this never underflows.
+/// Radius of a closed loop: `count > 0` guarantees wrapping indexes stay in range.
+/// All menus have at least one entry, so this never underflows.
 fn wrap(index: usize, count: usize) -> usize {
     if count == 0 {
         return 0;

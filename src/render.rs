@@ -19,8 +19,8 @@
 use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField};
 use super::math::{coggan_pwr_model, olt_hr_model, zone2color};
 use super::nav::{MainSelection, SettingsSelection};
+use tui_big_text::{BigText, PixelSize};
 
-use chrono::Local;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Flex, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -29,15 +29,14 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Axis, Block, BorderType, Borders, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Wrap,
 };
-use tui_big_text::{BigText, PixelSize};
 
 // ====================================
 // --------- Helper Functions ---------
 // ====================================
 
 /// Convert the tail of a sample history into (x, y) points for a line chart,
-/// keeping at most `max_points` (so the visible line stays current and
-/// readable instead of compressing the whole ride into a few columns).
+/// keeping at most `max_points` so the visible line stays current and
+/// readable instead of compressing the whole ride into a few columns.
 fn tail_points<F>(vals: &[f64], max_points: usize, map: F) -> Vec<(f64, f64)>
 where
     F: Fn(f64) -> f64,
@@ -93,25 +92,28 @@ fn render_help(frame: &mut Frame, area: Rect) {
     frame.render_widget(Clear, popup);
     let key = |k: &str, d: &str| {
         Line::from(vec![
-            Span::styled(format!("{k:<14}"), Style::default().fg(Color::Cyan)),
-            Span::styled(d.to_string(), Style::default().fg(Color::White)),
+            Span::styled(format!("{k:<17}"), Style::default().fg(Color::White)),
+            Span::styled(format!("{d:>2}"), Style::default().fg(Color::White)),
         ])
     };
     let section = |title: &str| {
         Line::from(Span::styled(
-            format!(" {title} "),
+            format!("{title} "),
             Style::default()
-                .fg(Color::Yellow)
+                .fg(Color::White)
                 .add_modifier(Modifier::BOLD),
         ))
     };
+    let spacer = || Line::from(" ");
     let lines = vec![
+        spacer(),
         section("Global"),
         key("m", "Main menu"),
         key("c", "Control panel (idle until you start a ride)"),
         key("d", "Database — workouts + session history"),
         key("s", "Settings (Tab toggles focus)"),
         key("?", "close this help"),
+        spacer(),
         section("Settings — Focus nav"),
         key(
             "Tab / Right",
@@ -120,12 +122,14 @@ fn render_help(frame: &mut Frame, area: Rect) {
         key("Shift+Tab / Left", "content → sidebar"),
         key("Up / Down", "move in focused pane (panel or field)"),
         key("Enter", "scan / disconnect / edit (focused pane)"),
+        spacer(),
         section("Ride — Control panel"),
         key("Space / Enter", "pause / resume"),
         key("Q", "finish ride — open summary"),
         key("+ / -", "ERG target ±5 W"),
         key("n / p", "next / previous interval step"),
         key("e", "toggle ERG / hold"),
+        spacer(),
         section("Ride summary"),
         key("S / Y", "save session (.fit + history)"),
         key("D / N", "discard session"),
@@ -159,7 +163,7 @@ fn render_confirm_quit(frame: &mut Frame, area: Rect) {
         Line::from(Span::styled(
             "Are you sure you want to quit?",
             Style::default()
-                .fg(Color::Yellow)
+                .fg(Color::White)
                 .add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center),
@@ -170,10 +174,11 @@ fn render_confirm_quit(frame: &mut Frame, area: Rect) {
         ))
         .alignment(Alignment::Center),
         Line::from(""),
-        Line::from(Span::styled(
-            "[ Y ] Yes    [ N / Esc ] No",
-            Style::default().fg(Color::Cyan),
-        ))
+        Line::from(vec![
+            Span::styled("[ Y ] Yes", Style::default().fg(Color::Red)),
+            Span::from("     "),
+            Span::styled("[ N / Esc ] No", Style::default().fg(Color::White)),
+        ])
         .alignment(Alignment::Center),
         Line::from(""),
     ];
@@ -358,8 +363,8 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
 
 /// Footer rendering function
 fn footer(current: Screen, app: &App) -> Paragraph<'_> {
-    let hlgt_stl = Style::default().fg(Color::Green); // Highlighted style
-    let bhlgt_stl = Style::default().add_modifier(Modifier::BOLD); // Bold highlighted style
+    let hlgt_stl = Style::default().fg(Color::Green);
+    let bhlgt_stl = Style::default().add_modifier(Modifier::BOLD);
     let sep = Span::styled(" | ", hlgt_stl.fg(Color::Gray));
 
     // Initialize un-highlighted
@@ -368,9 +373,7 @@ fn footer(current: Screen, app: &App) -> Paragraph<'_> {
     let dbspan = Span::styled(" Database", bhlgt_stl);
     let setspan = Span::styled(" Settings", bhlgt_stl);
     let statsspan = Span::styled(" Stats", bhlgt_stl);
-
     let userspan = Span::styled(app.user(), hlgt_stl);
-    //let connspan = Span::styled(app.connection(), hlgt_stl);
 
     let current_page: Span<'_> = match current {
         Screen::Main => mainspan,
@@ -392,125 +395,208 @@ fn footer(current: Screen, app: &App) -> Paragraph<'_> {
     Paragraph::new(footerline).block(footerblock)
 }
 
-fn header(app: &App) -> Paragraph<'_> {
-    let headerline = Line::from(vec![
-        Span::from(" "),
-        Span::from("olympus").fg(Color::Cyan),
-        Span::from(" "),
-        Span::from(app.version().to_string()).fg(Color::White),
-        Span::from(" "),
-        Span::from(format!("{}", Local::now().format("%Y-%m-%d %H:%M:%S"))).fg(Color::White),
-    ]);
-    let headerblock = Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .fg(Color::DarkGray)
-        .border_type(BorderType::Rounded);
-
-    Paragraph::new(headerline).block(headerblock)
-}
-
 /// Draws the main (home) screen of the application.
 fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
-    let _livedata = app.livedata();
-    let _userdata = app.userdata();
-
+    let livedata = app.livedata();
+    let userdata = app.userdata();
     let selected = app.selections().main();
+    let (conn_name, conn_state) = app.connection();
 
-    let gray = Style::default().fg(Color::Gray);
-    let cyan = Style::default().fg(Color::Cyan);
-    let red = Style::default().fg(Color::Red);
+    // --- Theme ---
+    let accent_red = Color::Red;
+    let accent_blue = Color::LightCyan;
+    let dim = Color::DarkGray;
 
-    // --- MAIN MENU PANEL ---
-    // Split the main space vertically to center-align the menu components
-    let [_, ascii, _, navopt] = Layout::default()
+    // --- Layout ---
+    // [ status bar (full width) ]
+    // [ pinned menu | BigText logo + info panel ]
+    // [ keybind bar (full width) ]
+    let [status_area, body_area] = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1), // Spacer
-            Constraint::Length(6), // OLYMPUS ASCII Logo
-            Constraint::Length(1), // Spacer
-            Constraint::Min(3),    // Navigation Options
-        ])
+        .constraints([Constraint::Length(3), Constraint::Min(10)])
         .areas(area);
 
-    // Multi-line slant ASCII title
-    let ascii_logo = vec![
-        Line::from(Span::styled(
-            "  ____  _ __     ____  __ ____  _   _ ____  ",
-            cyan,
-        )),
-        Line::from(Span::styled(
-            " / __ \\| |\\ \\   / /  \\/  |  _ \\| | | / ___| ",
-            cyan,
-        )),
-        Line::from(Span::styled(
-            "| |  | | | \\ \\ / /| |\\/| | |_) | | | \\___ \\ ",
-            cyan,
-        )),
-        Line::from(Span::styled(
-            "| |__| | |__| \\ / | |  | |  __/| |_| |___) |",
-            cyan,
-        )),
-        Line::from(Span::styled(
-            " \\____/|_____|_|  |_|  |_|_|    \\___/|____/ ",
-            cyan,
-        )),
-        Line::from(Span::styled(
-            "   -- FREE OPEN-SOURCE TURBO TRAINER - BY DRACONIS --   ",
-            gray,
-        )),
-    ];
+    let [menu_area, content_area] = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(24), Constraint::Min(20)])
+        .areas(body_area);
 
+    let [logo_area, info_area] = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(9), Constraint::Min(1)])
+        .areas(content_area);
+
+    // --- Right content: BigText logo + info panel ---
+    let logo = BigText::builder()
+        .pixel_size(PixelSize::Full)
+        .style(Style::default().fg(accent_red))
+        .lines(vec![Line::from("OLYMPUS")])
+        .alignment(Alignment::Center)
+        .build();
+    frame.render_widget(BigText::from(logo), logo_area);
+
+    // --- Status bar ---
+    let conn_style = match &conn_state {
+        BleUiState::Connected => Color::Green,
+        BleUiState::Error(_) => Color::Red,
+        _ => Color::Yellow,
+    };
+
+    let strava_label = if app.strava_connected {
+        "Strava: connected".to_string()
+    } else {
+        "Strava: not linked".to_string()
+    };
+
+    let status_lines = vec![
+        Line::from(vec![
+            Span::styled(" Trainer:  ", Style::default().fg(dim)),
+            Span::styled(conn_name.clone(), Style::default().fg(Color::White)),
+            Span::styled(
+                format!(" [{}]", conn_state.label()),
+                Style::default().fg(conn_style).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("   |   FTP ", Style::default().fg(dim)),
+            Span::styled(
+                userdata.ftp().to_string(),
+                Style::default()
+                    .fg(Color::Magenta)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("Strava:  ", Style::default().fg(dim)),
+            Span::styled(
+                strava_label,
+                if app.strava_connected {
+                    Style::default().fg(Color::Green)
+                } else {
+                    Style::default().fg(dim)
+                },
+            ),
+            if let Some(msg) = &app.strava_status {
+                Span::styled(format!("  ({msg})"), Style::default().fg(dim))
+            } else {
+                Span::styled("", Style::default().fg(dim))
+            },
+            Span::styled("   |   ", Style::default().fg(dim)),
+            Span::styled(
+                format!("Last: {}W / {}bpm", livedata.crnt_pwr, livedata.crnt_hr),
+                if livedata.crnt_pwr > 0 {
+                    Style::default().fg(Color::White)
+                } else {
+                    Style::default().fg(dim)
+                },
+            ),
+        ]),
+    ];
+    let status_block = Block::default()
+        .title(" STATUS ")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(dim));
     frame.render_widget(
-        Paragraph::new(ascii_logo).alignment(Alignment::Center),
-        ascii,
+        Paragraph::new(status_lines).block(status_block),
+        status_area,
     );
 
-    // Main menu selection text
-    let mut menu_text = vec![
-        Line::from(Span::styled("START NEW RIDE", gray)),
-        Line::from(Span::styled("CONTROL PANEL", gray)),
-        Line::from(Span::styled("WORKOUT DATABASE", gray)),
-        Line::from(Span::styled("SETTINGS & SENSORS", gray)),
-        Line::from(Span::styled("STATS & RECORDS", gray)),
-        Line::from(Span::styled("QUIT", red)),
+    // --- Left pinned menu ---
+    let menu_items: Vec<(&str, MainSelection)> = vec![
+        ("START NEW RIDE", MainSelection::NewRide),
+        ("CONTROL PANEL", MainSelection::Control),
+        ("WORKOUT DATABASE", MainSelection::Workouts),
+        ("SETTINGS & SENSORS", MainSelection::Settings),
+        ("STATS & RECORDS", MainSelection::Stats),
+        ("QUIT", MainSelection::Quit),
     ];
 
-    // Highlight the selected menu item
-    let selected_style = Style::default().fg(Color::White).bg(Color::Green);
-    match selected {
-        MainSelection::NewRide => menu_text[0].spans[0].style = selected_style,
-        MainSelection::Control => menu_text[1].spans[0].style = selected_style,
-        MainSelection::Workouts => menu_text[2].spans[0].style = selected_style,
-        MainSelection::Settings => menu_text[3].spans[0].style = selected_style,
-        MainSelection::Stats => menu_text[4].spans[0].style = selected_style,
-        MainSelection::Quit => menu_text[5].spans[0].style = selected_style,
+    let mut menu_lines: Vec<Line> = Vec::new();
+    for (label, sel) in &menu_items {
+        let is_selected = *sel == *selected;
+        let style = if is_selected {
+            Style::default()
+                .fg(Color::White)
+                .bg(Color::LightRed)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(dim)
+        };
+        menu_lines.push(Line::from(Span::styled(format!("  {label}  "), style)));
     }
 
-    // New-rider onboarding: no session history and no trainer yet → point the
-    // rider at the Ramp Test so their first ride also produces a starting FTP.
+    // New-rider onboarding hint below the menu items.
     if !app.has_ride_history && !matches!(app.ble, BleUiState::Connected) {
-        menu_text.push(Line::from(""));
-        menu_text.push(Line::from(Span::styled(
-            "NEW RIDER?  Calibrate your first FTP with the Ramp Test:",
-            gray,
+        menu_lines.push(Line::from(""));
+        menu_lines.push(Line::from(Span::styled(
+            "NEW RIDER?  Ramp Test:",
+            Style::default().fg(dim),
         )));
-        menu_text.push(Line::from(Span::styled(
+        menu_lines.push(Line::from(Span::styled(
             "Database → Workouts → Ramp Test",
-            cyan,
+            Style::default().fg(accent_blue),
         )));
     }
 
-    frame.render_widget(
-        Paragraph::new(menu_text).alignment(Alignment::Center),
-        navopt,
-    );
+    let menu_block = Block::default()
+        .title(" MENU ")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(dim));
+    frame.render_widget(Paragraph::new(menu_lines), menu_block.inner(menu_area));
+    frame.render_widget(menu_block, menu_area);
+
+    let workout_label = match app.workout() {
+        Some(w) => {
+            let name = w.name.clone().unwrap_or_else(|| "Workout".to_string());
+            format!("{name} — {} min", w.total_seconds / 60)
+        }
+        None => "none".to_string(),
+    };
+
+    let info_lines = vec![
+        Line::from(Span::styled(
+            "Free open-source turbo trainer — by Draconis",
+            Style::default().fg(dim),
+        ))
+        .alignment(Alignment::Center),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("Workout:  ", Style::default().fg(dim)),
+            Span::styled(workout_label, Style::default().fg(Color::White)),
+        ])
+        .alignment(Alignment::Center),
+        Line::from(vec![
+            Span::styled("FTP:      ", Style::default().fg(dim)),
+            Span::styled(
+                userdata.ftp().to_string(),
+                Style::default()
+                    .fg(Color::Magenta)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" W", Style::default().fg(dim)),
+        ])
+        .alignment(Alignment::Center),
+        Line::from(vec![
+            Span::styled("Last:     ", Style::default().fg(dim)),
+            Span::styled(
+                format!("{}W / {}bpm", livedata.crnt_pwr, livedata.crnt_hr),
+                if livedata.crnt_pwr > 0 {
+                    Style::default().fg(Color::White)
+                } else {
+                    Style::default().fg(dim)
+                },
+            ),
+        ])
+        .alignment(Alignment::Center),
+    ];
+    frame.render_widget(Paragraph::new(info_lines), info_area);
 }
 
 /// Idle "ready" panel for the Control screen: shown whenever no ride is in
 /// progress. Surfaces the real trainer connection state and loaded workout and
 /// tells the rider how to start, instead of painting a live dashboard out of
 /// zeros.
-fn render_control_idle(frame: &mut Frame, area: Rect, app: &App) {
+fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let (conn_name, conn_state) = app.connection();
     let conn_style = match &conn_state {
         BleUiState::Connected => Color::Green,
@@ -587,11 +673,11 @@ fn render_control_idle(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 /// Draws the Control screen, showing the live dashboard or idle status.
-fn control_draw(frame: &mut Frame, area: Rect, app: &App) {
+fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     // No ride in progress: show a real status panel instead of a zeroed-out
     // live dashboard (no made-up numbers — data only ever comes from trainers).
     if !app.in_ride() {
-        render_control_idle(frame, area, app);
+        idle_control_draw(frame, area, app);
         return;
     }
 
@@ -1984,12 +2070,12 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
 
     let summary: &crate::data::StatsSummary = &app.stats.summary;
 
-    let [bar_area, pr_area, vol_area] = Layout::vertical([
-        Constraint::Percentage(45),
-        Constraint::Percentage(25),
-        Constraint::Percentage(30),
-    ])
-    .areas(main_area);
+    let [l, vol_area] =
+        Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)])
+            .areas(main_area);
+
+    let [bar_area, pr_area] =
+        Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(l);
 
     // --- Weekly TSS bars (last 8 weeks, oldest -> newest) ---
     let max_tss = summary
@@ -2003,6 +2089,7 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
         Span::styled(" Training Stress Score ", cyan.add_modifier(Modifier::BOLD)),
         Span::styled("(last 8 weeks)", dark_gray),
     ])];
+
     for w in &summary.weeks {
         let width = ((w.tss / max_tss) * (bar_w as f64 - 10.0)).round().max(1.0) as usize;
         let bar: String = "█".repeat(width.min(bar_w.saturating_sub(10).max(1)));
@@ -2012,6 +2099,7 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
             Span::styled(format!(" {:>4.0}", w.tss), dark_gray),
         ]));
     }
+
     frame.render_widget(
         Paragraph::new(bar_lines).block(
             Block::default()
@@ -2092,16 +2180,8 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
 /// Drawing Multiplexer Function
 pub fn draw(frame: &mut Frame, app: &App) {
     // Properly split the screen area into two horizontal sections
-    let [header_area, main_area, footer_area] = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Min(0),
-        Constraint::Length(2),
-    ])
-    .areas(frame.area());
-
-    // Render header
-    let header = header(app);
-    frame.render_widget(header, header_area);
+    let [main_area, footer_area] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(frame.area());
 
     // Render footer
     let footer = footer(app.screen(), app);
@@ -2110,7 +2190,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     // Render content
     match app.screen() {
         Screen::Main => main_draw(frame, main_area, app),
-        Screen::Control => control_draw(frame, main_area, app),
+        Screen::Control => active_control_draw(frame, main_area, app),
         Screen::Database => database_draw(frame, main_area, app),
         Screen::Settings => settings_draw(frame, main_area, app),
         Screen::Stats => stats_draw(frame, main_area, app),

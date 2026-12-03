@@ -57,22 +57,6 @@ pub fn coggan_pwr_model(pwr: u16, ltpwr: u16) -> u16 {
     }
 }
 
-//Cant find the OLT numbers anywhere...
-//#[allow(dead_code)]
-//pub fn olt_power_model(pwr: u16, ltpwr: u8) -> u8 {
-//    let ltpwr_percentage = (pwr as f32 / ltpwr as f32) * 100.0;
-//    match ltpwr_percentage.round() {
-//        0.0..=54.0 => 1,
-//        55.0..=75.0 => 2,
-//        76.0..=90.0 => 3,
-//        91.0..=105.0 => 4,
-//        106.0..=120.0 => 5,
-//        121.0..=150.0 => 6,
-//        151.0..=1000.0 => 7,
-//        _ => 0,
-//    }
-//}
-
 // == == == = = == == == //
 // -- RENDERING UTILS -- //
 // == == == = = == == == //
