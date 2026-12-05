@@ -604,7 +604,7 @@ fn parse_notification(
             if flags & 0x0010 != 0 {
                 offset += 6; // wheel revs (u32) + last wheel time (u16)
             }
-            if flags & 0x0020 != 0 && b.len() >= offset + 4 {
+            if flags & 0x0020 != 0 && b.len() >= offset + 6 {
                 let revs =
                     u32::from_le_bytes([b[offset], b[offset + 1], b[offset + 2], b[offset + 3]]);
                 let event_time = u16::from_le_bytes([b[offset + 4], b[offset + 5]]);
