@@ -109,9 +109,7 @@ fn render_help(frame: &mut Frame, area: Rect) {
     let section = |title: &str| {
         Line::from(Span::styled(
             format!("{title} "),
-            Style::default()
-                .fg(text)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(text).add_modifier(Modifier::BOLD),
         ))
     };
     let spacer = || Line::from(" ");
@@ -176,9 +174,7 @@ fn render_confirm_quit(frame: &mut Frame, area: Rect) {
         Line::from(""),
         Line::from(Span::styled(
             "Are you sure you want to quit?",
-            Style::default()
-                .fg(text)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(text).add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center),
         Line::from(""),
@@ -388,7 +384,9 @@ fn footer(current: Screen, app: &App) -> Paragraph<'_> {
     let palette = Palette::default();
     let muted = palette.muted;
     let accent_blue = palette.accent;
-    let hlgt_stl = Style::default().fg(accent_blue).add_modifier(Modifier::BOLD);
+    let hlgt_stl = Style::default()
+        .fg(accent_blue)
+        .add_modifier(Modifier::BOLD);
     let bhlgt_stl = Style::default().add_modifier(Modifier::BOLD);
     let sep = Span::styled(" | ", hlgt_stl.fg(muted));
 
@@ -698,9 +696,7 @@ fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         Line::from(""),
         Line::from(Span::styled(
             "  READY — NO RIDE IN PROGRESS  ",
-            Style::default()
-                .fg(text)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(text).add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center),
         Line::from(""),
@@ -1407,7 +1403,9 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         .areas(area);
         let banner = Line::from(Span::styled(
             format!("⚠ {e}"),
-            Style::default().fg(palette.red).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(palette.red)
+                .add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center);
         frame.render_widget(
@@ -1481,7 +1479,10 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
             total
         )),
         Line::from(""),
-        Line::from(Span::styled("Keys", Style::default().fg(text).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled(
+            "Keys",
+            Style::default().fg(text).add_modifier(Modifier::BOLD),
+        )),
         Line::from(vec![
             Span::styled("[Up/Down]", Style::default().fg(palette.yellow)),
             Span::styled(" move row", Style::default().fg(muted)),
@@ -1500,12 +1501,8 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
         ]),
     ];
     frame.render_widget(
-        Paragraph::new(sidebar_lines).block(
-            Block::new()
-                .borders(Borders::ALL)
-                .title(" Info ")
-                .fg(muted),
-        ),
+        Paragraph::new(sidebar_lines)
+            .block(Block::new().borders(Borders::ALL).title(" Info ").fg(muted)),
         sidebar_area,
     );
 
@@ -1541,9 +1538,7 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
                         Span::styled(
                             marker,
                             if is_sel {
-                                Style::default()
-                                    .fg(accent)
-                                    .add_modifier(Modifier::BOLD)
+                                Style::default().fg(accent).add_modifier(Modifier::BOLD)
                             } else {
                                 Style::default().fg(muted)
                             },
@@ -1557,7 +1552,14 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
                             },
                         ),
                         Span::styled("   ", Style::default().fg(muted)),
-                        Span::styled(subtitle, if is_sel { Style::default().fg(text) } else { Style::default().fg(muted) }),
+                        Span::styled(
+                            subtitle,
+                            if is_sel {
+                                Style::default().fg(text)
+                            } else {
+                                Style::default().fg(muted)
+                            },
+                        ),
                     ])
                 })
                 .collect();
@@ -1568,9 +1570,7 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
         DatabaseTab::Sessions => {
             let header = Line::from(vec![Span::styled(
                 "  Date                        Dist   AvgP   MaxP",
-                Style::default()
-                    .fg(accent)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(accent).add_modifier(Modifier::BOLD),
             )]);
             let mut rows = vec![header];
             for (i, s) in app.database.sessions.iter().enumerate() {
@@ -1579,20 +1579,22 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
                     Span::styled(
                         if is_sel { "▶ " } else { "  " },
                         if is_sel {
-                            Style::default()
-                                .fg(accent)
-                                .add_modifier(Modifier::BOLD)
+                            Style::default().fg(accent).add_modifier(Modifier::BOLD)
                         } else {
                             Style::default().fg(muted)
                         },
                     ),
-                        Span::styled(
-                            format!(
-                                "{:>24} {:>7.1} {:>6} {:>6}",
-                                s.recorded_at, s.total_distance, s.avg_power, s.max_power
-                            ),
-                            if is_sel { Style::default().fg(text) } else { Style::default().fg(muted) },
+                    Span::styled(
+                        format!(
+                            "{:>24} {:>7.1} {:>6} {:>6}",
+                            s.recorded_at, s.total_distance, s.avg_power, s.max_power
                         ),
+                        if is_sel {
+                            Style::default().fg(text)
+                        } else {
+                            Style::default().fg(muted)
+                        },
+                    ),
                 ]);
                 rows.push(line);
             }
@@ -1607,12 +1609,7 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
     };
 
     frame.render_widget(
-        Paragraph::new(rows).block(
-            Block::new()
-                .borders(Borders::ALL)
-                .title(title)
-                .fg(text),
-        ),
+        Paragraph::new(rows).block(Block::new().borders(Borders::ALL).title(title).fg(text)),
         list_area,
     );
 }
@@ -1654,21 +1651,13 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     let nav_block = Block::default()
         .title(nav_title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(if sidebar_focused {
-            accent
-        } else {
-            muted
-        }));
+        .border_style(Style::default().fg(if sidebar_focused { accent } else { muted }));
 
     // Structural Frame 2: Right Active Content Container
     let controls_block = Block::default()
         .title(cfg_title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(if content_focused {
-            accent
-        } else {
-            muted
-        }));
+        .border_style(Style::default().fg(if content_focused { accent } else { muted }));
 
     // Render the outer structural borders
     frame.render_widget(nav_block, sidebar_area);
@@ -1804,11 +1793,12 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             let mut lines = vec![
                 Line::from(Span::styled(
                     "Bluetooth Devices",
-                    Style::default()
-                        .fg(accent)
-                        .add_modifier(Modifier::BOLD),
+                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled("-----------------", Style::default().fg(muted))),
+                Line::from(Span::styled(
+                    "-----------------",
+                    Style::default().fg(muted),
+                )),
                 Line::from(vec![
                     Span::styled("Trainer: ", Style::default().fg(muted)),
                     Span::styled(name, Style::default().fg(text)),
@@ -1826,9 +1816,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                     Span::styled(app.strap_name.clone(), Style::default().fg(text)),
                     Span::styled(
                         "  [CONNECTED]",
-                        Style::default()
-                            .fg(green)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(green).add_modifier(Modifier::BOLD),
                     ),
                 ]));
             } else {
@@ -1860,9 +1848,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             };
             lines.push(Line::from(Span::styled(
                 focus_hint,
-                Style::default()
-                    .fg(muted)
-                    .add_modifier(Modifier::DIM),
+                Style::default().fg(muted).add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
         }
@@ -1881,20 +1867,19 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(vec![
                 Line::from(Span::styled(
                     "System Information",
-                    Style::default()
-                        .fg(accent)
-                        .add_modifier(Modifier::BOLD),
+                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled("------------------", Style::default().fg(muted))),
+                Line::from(Span::styled(
+                    "------------------",
+                    Style::default().fg(muted),
+                )),
                 Line::from(format!("Version: {}", app.version())),
                 Line::from(""),
                 Line::from(Span::styled(strava_note, Style::default().fg(muted))),
                 Line::from(""),
                 Line::from(Span::styled(
                     sys_hint,
-                    Style::default()
-                        .fg(muted)
-                        .add_modifier(Modifier::DIM),
+                    Style::default().fg(muted).add_modifier(Modifier::DIM),
                 )),
             ])
         }
@@ -1920,15 +1905,11 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                                 .bg(accent)
                                 .add_modifier(Modifier::BOLD)
                         } else {
-                            Style::default()
-                                .fg(accent)
-                                .add_modifier(Modifier::BOLD)
+                            Style::default().fg(accent).add_modifier(Modifier::BOLD)
                         }
                     } else if active {
                         // Active field but content pane not focused — muted.
-                        Style::default()
-                            .fg(secondary)
-                            .add_modifier(Modifier::BOLD)
+                        Style::default().fg(secondary).add_modifier(Modifier::BOLD)
                     } else {
                         Style::default().fg(subtext)
                     },
@@ -1977,16 +1958,11 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             } else {
                 "FOCUS: Sidebar — Up/Down: panel  Tab/Right: content  Enter: select"
             };
-            lines.push(Line::from(Span::styled(
-                hint,
-                Style::default().fg(muted),
-            )));
+            lines.push(Line::from(Span::styled(hint, Style::default().fg(muted))));
             // Persistent global focus hint at the bottom of the User panel.
             lines.push(Line::from(Span::styled(
                 "Tab toggles focus — highlighted pane receives arrow keys",
-                Style::default()
-                    .fg(muted)
-                    .add_modifier(Modifier::DIM),
+                Style::default().fg(muted).add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
         }
@@ -2002,11 +1978,12 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             let mut lines = vec![
                 Line::from(Span::styled(
                     "Strava Auto-Upload",
-                    Style::default()
-                        .fg(accent)
-                        .add_modifier(Modifier::BOLD),
+                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled("------------------", Style::default().fg(muted))),
+                Line::from(Span::styled(
+                    "------------------",
+                    Style::default().fg(muted),
+                )),
                 Line::from(vec![
                     Span::styled("Status: ", Style::default().fg(muted)),
                     Span::styled(
@@ -2020,7 +1997,10 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             if connected {
                 lines.push(Line::from(vec![
                     Span::styled("Token:  ", Style::default().fg(muted)),
-                    Span::styled("stored at data/user/strava.json", Style::default().fg(subtext)),
+                    Span::styled(
+                        "stored at data/user/strava.json",
+                        Style::default().fg(subtext),
+                    ),
                 ]));
                 lines.push(Line::from(vec![
                     Span::styled("Queue:  ", Style::default().fg(muted)),
@@ -2051,9 +2031,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
                     "To connect:",
-                    Style::default()
-                        .fg(text)
-                        .add_modifier(Modifier::BOLD),
+                    Style::default().fg(text).add_modifier(Modifier::BOLD),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  1. Create a Strava API app at strava.com/settings/api",
@@ -2086,8 +2064,8 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
                     msg.clone(),
-                Style::default().fg(accent),
-            )));
+                    Style::default().fg(accent),
+                )));
             }
             lines.push(Line::from(""));
             let strava_hint = if content_focused {
@@ -2097,9 +2075,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             };
             lines.push(Line::from(Span::styled(
                 strava_hint,
-                Style::default()
-                    .fg(muted)
-                    .add_modifier(Modifier::DIM),
+                Style::default().fg(muted).add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
         }
@@ -2138,10 +2114,16 @@ fn session_detail_draw(frame: &mut Frame, main_area: Rect, app: &App) {
 
     let summary = Paragraph::new(vec![
         Line::from(vec![
-            Span::styled(" Session ", Style::default().fg(accent).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                " Session ",
+                Style::default().fg(accent).add_modifier(Modifier::BOLD),
+            ),
             Span::styled(s.recorded_at.clone(), Style::default().fg(muted)),
         ]),
-        Line::from(Span::styled(format!("  {}", s.filename), Style::default().fg(muted))),
+        Line::from(Span::styled(
+            format!("  {}", s.filename),
+            Style::default().fg(muted),
+        )),
         Line::from(""),
         row("Distance", format!("{:.2} km", s.total_distance)),
         row("Calories", format!("{:.0} kcal", s.total_calories)),
@@ -2210,7 +2192,10 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
         .max(1.0);
     let bar_w = bar_area.width.max(1) as usize;
     let mut bar_lines = vec![Line::from(vec![
-        Span::styled(" Training Stress Score ", Style::default().fg(accent).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            " Training Stress Score ",
+            Style::default().fg(accent).add_modifier(Modifier::BOLD),
+        ),
         Span::styled("(last 8 weeks)", Style::default().fg(muted)),
     ])];
 
@@ -2254,9 +2239,7 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
         Paragraph::new(vec![
             Line::from(Span::styled(
                 " Power Curve (PR) ",
-                Style::default()
-                    .fg(accent)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(accent).add_modifier(Modifier::BOLD),
             )),
             pr_line,
             Line::from(""),
@@ -2273,11 +2256,17 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
     let vol_lines = vec![
         Line::from(vec![
             Span::styled(" Total time  ", Style::default().fg(muted)),
-            Span::styled(format!("{:>6.2} h", summary.total_hours), Style::default().fg(text)),
+            Span::styled(
+                format!("{:>6.2} h", summary.total_hours),
+                Style::default().fg(text),
+            ),
         ]),
         Line::from(vec![
             Span::styled(" Total dist  ", Style::default().fg(muted)),
-            Span::styled(format!("{:>6.2} km", summary.total_km), Style::default().fg(text)),
+            Span::styled(
+                format!("{:>6.2} km", summary.total_km),
+                Style::default().fg(text),
+            ),
         ]),
         Line::from(vec![
             Span::styled(" Volume      ", Style::default().fg(muted)),
