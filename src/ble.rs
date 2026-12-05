@@ -100,6 +100,52 @@ impl CrankTracker {
     }
 }
 
+/// Default wheel circumference in metres (700c × 23mm road tyre).
+const WHEEL_CIRCUMFERENCE_M: f32 = 2.096;
+
+/// Cumulative wheel revolution count and last wheel event time, used to
+/// derive speed in km/h:
+///     km/h = circumference_m × Δrevs × 1024.0 × 3.6 / Δevent_time
+struct WheelTracker {
+    revs: AtomicU32,
+    event_time: AtomicU16,
+    initialized: AtomicBool,
+}
+
+impl WheelTracker {
+    fn new() -> Self {
+        Self {
+            revs: AtomicU32::new(0),
+            event_time: AtomicU16::new(0),
+            initialized: AtomicBool::new(false),
+        }
+    }
+
+    /// Feed a new (revs, event_time) sample; returns the derived speed in
+    /// km/h, or `None` until a second sample is available (or on a bogus delta).
+    fn speed_kmh(&self, revs: u32, event_time: u16) -> Option<f32> {
+        let prev_revs = self.revs.load(Ordering::Relaxed);
+        let prev_time = self.event_time.load(Ordering::Relaxed);
+        let init = self.initialized.load(Ordering::Relaxed);
+
+        self.revs.store(revs, Ordering::Relaxed);
+        self.event_time.store(event_time, Ordering::Relaxed);
+        self.initialized.store(true, Ordering::Relaxed);
+
+        if !init {
+            return None;
+        }
+        let dt = event_time.wrapping_sub(prev_time) as u32;
+        let drevs = revs.wrapping_sub(prev_revs) as i32;
+        if drevs < 0 || dt == 0 {
+            return None;
+        }
+        // dt is in 1/1024 s units; km/h = circumference × drevs × 1024 × 3.6 / dt
+        let kmh = drevs as f32 * WHEEL_CIRCUMFERENCE_M * 1024.0 * 3.6 / dt as f32;
+        Some(kmh)
+    }
+}
+
 /// A single telemetry sample emitted from the BLE driver.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Telemetry {
@@ -321,6 +367,7 @@ async fn driver_loop(
 
         // Shared crank state so cadence can be derived across notifications.
         let crank = CrankTracker::new();
+        let wheel = WheelTracker::new();
 
         // The last target power actually commanded to the trainer, so we only
         // ramp when the ERG target *changes* (the UI re-sends the target every
@@ -339,7 +386,7 @@ async fn driver_loop(
                             match maybe {
                                 Some(n) => {
                                     last_telemetry = Some(Instant::now());
-                                    handle_notification(&n, &tel_tx, &crank, strap_hr_active).await
+                                    handle_notification(&n, &tel_tx, &crank, &wheel, strap_hr_active).await
                                 }
                                 None => {
                                     // Trainer stream ended: drop the trainer, keep the strap.
@@ -622,6 +669,7 @@ fn parse_notification(
     uuid: Uuid,
     value: &[u8],
     crank: &CrankTracker,
+    wheel: &WheelTracker,
     suppress_trainer_hr: bool,
 ) -> Telemetry {
     let mut t = Telemetry {
@@ -644,8 +692,12 @@ fn parse_notification(
             t.power = Some(power);
 
             let mut offset = 4;
-            if flags & 0x0010 != 0 {
-                offset += 6; // wheel revs (u32) + last wheel time (u16)
+            if flags & 0x0010 != 0 && b.len() >= offset + 6 {
+                let revs =
+                    u32::from_le_bytes([b[offset], b[offset + 1], b[offset + 2], b[offset + 3]]);
+                let event_time = u16::from_le_bytes([b[offset + 4], b[offset + 5]]);
+                t.speed = wheel.speed_kmh(revs, event_time);
+                offset += 6;
             }
             if flags & 0x0020 != 0 && b.len() >= offset + 6 {
                 let revs =
@@ -687,9 +739,10 @@ async fn handle_notification(
     n: &ValueNotification,
     tel_tx: &Sender<Telemetry>,
     crank: &CrankTracker,
+    wheel: &WheelTracker,
     suppress_trainer_hr: bool,
 ) {
-    let t = parse_notification(n.uuid, &n.value, crank, suppress_trainer_hr);
+    let t = parse_notification(n.uuid, &n.value, crank, wheel, suppress_trainer_hr);
     let _ = tel_tx.send(t).await;
 }
 
@@ -822,14 +875,15 @@ mod tests {
     #[test]
     fn trainer_hr_passes_while_strap_down_but_not_while_live() {
         let crank = CrankTracker::new();
+        let wheel = WheelTracker::new();
         let hrm = vec![0x00, 135]; // u8 HR, 135 bpm
 
         // No strap paired: the trainer-relayed HR is forwarded.
-        let t = parse_notification(HRM_UUID, &hrm, &crank, false);
+        let t = parse_notification(HRM_UUID, &hrm, &crank, &wheel, false);
         assert_eq!(t.heart_rate, Some(135));
 
         // Strap live: the same trainer notification must NOT override it.
-        let t = parse_notification(HRM_UUID, &hrm, &crank, true);
+        let t = parse_notification(HRM_UUID, &hrm, &crank, &wheel, true);
         assert_eq!(t.heart_rate, None, "strap owns HR while connected");
     }
 
@@ -840,10 +894,12 @@ mod tests {
         // value of every field, so power survives the HR-only sample and the
         // strap reading is never clobbered by a trainer HR.
         let crank = CrankTracker::new();
+        let wheel = WheelTracker::new();
         let pwr = parse_notification(
             PM_UUID,
             &[0x00, 0x00, 0xC8, 0x00], // 200 W, no crank/wheel bits
             &crank,
+            &wheel,
             true, // strap alive → trainer HR suppressed
         );
         let strap = Telemetry {
