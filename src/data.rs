@@ -146,6 +146,34 @@ pub fn save_profile(profile: &UserProfile) -> Result<(), String> {
     std::fs::write(PROFILE_PATH, json).map_err(|e| e.to_string())
 }
 
+/// Path to the application settings JSON file, relative to the project data dir.
+pub const SETTINGS_PATH: &str = "data/user/settings.json";
+
+/// Rider-facing application settings persisted across launches.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Settings {
+    pub palette: crate::color::PaletteName,
+}
+
+/// Load rider settings from JSON, falling back to defaults when the file
+/// doesn't exist yet (first run).
+pub fn load_settings() -> Settings {
+    let Ok(text) = std::fs::read_to_string(SETTINGS_PATH) else {
+        return Settings::default();
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+/// Persist rider settings to JSON.
+#[allow(dead_code)]
+pub fn save_settings(settings: &Settings) -> Result<(), String> {
+    if let Some(parent) = Path::new(SETTINGS_PATH).parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    std::fs::write(SETTINGS_PATH, json).map_err(|e| e.to_string())
+}
+
 /// Ensure the standard Olympus data directories exist on disk. Safe to call
 /// repeatedly; creates nothing extra if they are already present.
 pub fn ensure_data_dirs() -> std::io::Result<()> {

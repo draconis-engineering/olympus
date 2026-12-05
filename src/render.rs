@@ -17,7 +17,7 @@
 */
 
 use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField};
-use super::color::Palette;
+use super::color::{Palette, PaletteName};
 use super::math::{coggan_pwr_model, olt_hr_model, zone2color};
 use super::nav::{MainSelection, SettingsSelection};
 use tui_big_text::{BigText, PixelSize};
@@ -221,7 +221,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, popup);
 
     // --- Theme (Palette-driven) ---
-    let palette = Palette::default();
+    let palette = app.settings.palette();
     let accent_blue = palette.accent;
     let muted = palette.muted;
     let text = palette.text;
@@ -381,7 +381,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
 
 /// Footer rendering function
 fn footer(current: Screen, app: &App) -> Paragraph<'_> {
-    let palette = Palette::default();
+    let palette = app.settings.palette();
     let muted = palette.muted;
     let accent_blue = palette.accent;
     let hlgt_stl = Style::default()
@@ -426,7 +426,7 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
     let (conn_name, conn_state) = app.connection();
 
     // --- Theme (Palette-driven) ---
-    let palette = Palette::default();
+    let palette = app.settings.palette();
     let accent_red = palette.red;
     let accent_blue = palette.accent;
     let dim = palette.muted;
@@ -660,7 +660,7 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
 /// tells the rider how to start, instead of painting a live dashboard out of
 /// zeros.
 fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
-    let palette = Palette::default();
+    let palette = app.settings.palette();
     let accent = palette.accent;
     let muted = palette.muted;
     let text = palette.text;
@@ -754,7 +754,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let userdata = app.userdata();
 
     // --- Theme (Palette-driven) ---
-    let palette = Palette::default();
+    let palette = app.settings.palette();
 
     // ============================================================
     // MAIN LAYOUT
@@ -1445,7 +1445,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
 
 /// Draws the Database screen, showing the list of workouts or sessions.
 fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
-    let palette = Palette::default();
+    let palette = app.settings.palette();
     let muted = palette.muted;
     let accent = palette.accent;
     let text = palette.text;
@@ -1617,7 +1617,7 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
 /// Draws the Settings screen, allowing the user to configure application settings.
 fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     use crate::nav::Focus;
-    let palette = Palette::default();
+    let palette = app.settings.palette();
     let accent = palette.accent;
     let muted = palette.muted;
     let base = palette.base;
@@ -1776,7 +1776,40 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     });
 
     let content = match selected {
-        SettingsSelection::Appearance => Paragraph::new(vec![Line::from(" ")]),
+        SettingsSelection::Appearance => {
+            let palette_name = app.settings.palette_name;
+            let mut lines = vec![
+                Line::from(Span::styled(
+                    "Color Theme",
+                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(Span::styled("-------------", Style::default().fg(muted))),
+                Line::from(""),
+            ];
+            for p in [
+                PaletteName::CatppuccinMocha,
+                PaletteName::CatppuccinFrappe,
+                PaletteName::CatppuccinLatte,
+                PaletteName::CatppuccinMacchiato,
+                PaletteName::Nord,
+            ] {
+                let is_sel = p == palette_name;
+                let style = if is_sel {
+                    Style::default().fg(text).bg(accent).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(text)
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(format!("  {}  ", p.label()), style),
+                ]));
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                "  ↑/↓ change theme   Enter to apply",
+                Style::default().fg(muted),
+            )));
+            Paragraph::new(lines)
+        }
         SettingsSelection::Preferences => Paragraph::new(vec![Line::from(" ")]),
         SettingsSelection::Bluetooth => {
             let (name, state) = app.connection();
@@ -2086,7 +2119,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
 
 /// Draws the session detail screen, showing the power replay chart and session summary.
 fn session_detail_draw(frame: &mut Frame, main_area: Rect, app: &App) {
-    let palette = Palette::default();
+    let palette = app.settings.palette();
     let muted = palette.muted;
     let text = palette.text;
     let accent = palette.accent;
@@ -2166,7 +2199,7 @@ fn session_detail_draw(frame: &mut Frame, main_area: Rect, app: &App) {
 /// Draws the Stats screen, showing aggregate statistics for all rides.
 fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
     let _selected = app.selections().stats();
-    let palette = Palette::default();
+    let palette = app.settings.palette();
     let muted = palette.muted;
     let text = palette.text;
     let subtext = palette.subtext;
@@ -2313,7 +2346,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let full = frame.area();
     // Update banner (Phase 14): silent notice, dismissible with Esc/u.
     if let Some(notice) = &app.update_notice {
-        let palette = Palette::default();
+        let palette = app.settings.palette();
         let banner_area = Rect {
             x: full.x,
             y: full.y,

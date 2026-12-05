@@ -348,6 +348,8 @@ pub struct SettingsState {
     /// Which pane has keyboard focus (Sidebar = panel list, Content = detail).
     /// `Tab` toggles focus so arrow keys always act on the focused pane.
     pub focus: crate::nav::Focus,
+    /// Selected color theme, persisted to `data/user/settings.json`.
+    pub palette_name: crate::color::PaletteName,
 }
 impl Default for SettingsState {
     fn default() -> Self {
@@ -357,10 +359,15 @@ impl Default for SettingsState {
             draft: String::new(),
             dirty: false,
             focus: crate::nav::Focus::default(),
+            palette_name: crate::color::PaletteName::default(),
         }
     }
 }
 impl SettingsState {
+    /// Return the currently selected color theme as a resolved `Palette`.
+    pub fn palette(&self) -> crate::color::Palette {
+        self.palette_name.to_palette()
+    }
     /// Draw the current value of a profile field into the editor buffer when
     /// editing starts.
     pub fn begin_edit(&mut self, profile: &UserProfile) {
@@ -498,6 +505,7 @@ impl FtpEstimate {
 
 impl App {
     pub fn new(livedata: LiveData, userdata: UserData) -> Self {
+        let settings_data = crate::data::load_settings();
         Self {
             livedata,
             userdata,
@@ -509,7 +517,10 @@ impl App {
             vel_history: Vec::with_capacity(VEL_HISTORY_CAPACITY),
             workout: None,
             database: DatabaseState::default(),
-            settings: SettingsState::default(),
+            settings: SettingsState {
+                palette_name: settings_data.palette,
+                ..SettingsState::default()
+            },
             confirm_quit: false,
             ride: RideState::Idle,
             ble: BleUiState::Idle,
@@ -1189,12 +1200,33 @@ impl App {
                     _ => Action::Continue,
                 },
                 // Non-User panels: content is read-only, Enter still triggers action.
-                _ => match key_code {
-                    KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Esc => {
-                        self.settings.focus = Focus::Sidebar;
-                        Action::Continue
-                    }
-                    KeyCode::Enter if panel == SettingsSelection::Bluetooth => Action::Scan,
+                    _ => match key_code {
+                        KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Esc => {
+                            self.settings.focus = Focus::Sidebar;
+                            Action::Continue
+                        }
+                        // Appearance panel: Up/Down cycle themes, Enter saves.
+                        KeyCode::Up if panel == SettingsSelection::Appearance => {
+                            self.settings.palette_name = self.settings.palette_name.prev();
+                            let _ = crate::data::save_settings(&crate::data::Settings {
+                                palette: self.settings.palette_name,
+                            });
+                            Action::Continue
+                        }
+                        KeyCode::Down if panel == SettingsSelection::Appearance => {
+                            self.settings.palette_name = self.settings.palette_name.next();
+                            let _ = crate::data::save_settings(&crate::data::Settings {
+                                palette: self.settings.palette_name,
+                            });
+                            Action::Continue
+                        }
+                        KeyCode::Enter if panel == SettingsSelection::Appearance => {
+                            let _ = crate::data::save_settings(&crate::data::Settings {
+                                palette: self.settings.palette_name,
+                            });
+                            Action::Continue
+                        }
+                        KeyCode::Enter if panel == SettingsSelection::Bluetooth => Action::Scan,
                     KeyCode::Enter
                         if panel == SettingsSelection::Strava && self.strava_connected =>
                     {
