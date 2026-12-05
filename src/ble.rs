@@ -395,13 +395,22 @@ async fn driver_loop(
                                     if last_written == Some(w) {
                                         continue;
                                     }
-            match ramp_target(p, &trainer_subscriptions, last_written, w).await {
-                Ok(()) => last_written = Some(w),
-                Err(e) => {
-                    state_send(BleState::Error(format!("ERG failed: {e}")));
-                    break;
-                }
-            }
+                                    // Record the target immediately so the next
+                                    // second's tick doesn't restart a ramp from the
+                                    // previous step's power. ramp_target() takes
+                                    // ~2.5s to complete; without this, every second
+                                    // during a constant-power interval would restart
+                                    // the ramp from last_written and the trainer
+                                    // would never reach the target.
+                                    let prev = last_written;
+                                    last_written = Some(w);
+                                    match ramp_target(p, &trainer_subscriptions, prev, w).await {
+                                        Ok(()) => {}
+                                        Err(e) => {
+                                            state_send(BleState::Error(format!("ERG failed: {e}")));
+                                            break;
+                                        }
+                                    }
                                 }
                                 Some(BleCommand::Disconnect) | Some(BleCommand::Scan) => {
                                     if let Some(p) = trainer_p.as_ref() {
