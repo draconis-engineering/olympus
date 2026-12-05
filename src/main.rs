@@ -19,6 +19,8 @@
 mod app;
 mod ble;
 mod boot;
+mod cli;
+mod color;
 mod data;
 mod erg;
 mod fit;
@@ -32,64 +34,13 @@ use app::{Action, App, BleUiState, LiveData, UserData};
 use ble::BleState;
 use boot::{init, restore};
 use chrono::Utc;
+use cli::handle_cli_args;
 use crossterm::event::{Event, KeyEventKind};
 use fit::{FitWriter, RecordSample};
 use render::draw;
 use std::io;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-
-/// Build the loaded workout (if any) from a CLI-supplied path, or `None`.
-fn resolve_workout(ftp: u16) -> Option<erg::Workout> {
-    // `--help` / `--version` are handled before we get here.
-    let arg = std::env::args().nth(1)?;
-    let path = std::path::Path::new(&arg);
-    if arg.ends_with(".erg") {
-        match erg::load_erg_workout(path) {
-            Ok(w) => Some(w),
-            Err(e) => {
-                eprintln!("Failed to load workout: {e}");
-                None
-            }
-        }
-    } else if arg.ends_with(".zwo") {
-        match erg::parse_zwo_workout(path, ftp) {
-            Ok(w) => Some(w),
-            Err(e) => {
-                eprintln!("Failed to load workout: {e}");
-                None
-            }
-        }
-    } else {
-        None
-    }
-}
-
-/// Handle `--help` / `--version`. Returns `true` when the program should exit
-/// immediately after printing (the TUI is not started).
-fn handle_cli_args() -> bool {
-    let mut args = std::env::args().skip(1);
-    let Some(arg) = args.next() else {
-        return false;
-    };
-    match arg.as_str() {
-        "--help" | "-h" => {
-            println!(
-                "Olympus {} - a terminal cycling trainer\n\n\
-                 USAGE:\n    olympus [OPTIONS] [WORKOUT]\n\n\
-                 ARGS:\n    WORKOUT    Optional path to a .erg or .zwo workout file\n\n\
-                 OPTIONS:\n    -h, --help       Print this help message\n    -V, --version    Print version information",
-                app::App::version_static()
-            );
-            true
-        }
-        "--version" | "-V" => {
-            println!("olympus {}", app::App::version_static());
-            true
-        }
-        _ => false,
-    }
-}
 
 /// Persist a finished ride to a FIT file and the SQLite history, or discard it.
 /// Called from the main loop once the end-of-ride dialog picks an option.
@@ -120,6 +71,7 @@ fn finish_ride(
             } else {
                 0.0
             };
+
             let session = data::FitSession {
                 total_distance: app.livedata.elapsed_distance,
                 total_calories: app.livedata.calories,
@@ -132,10 +84,12 @@ fn finish_ride(
                 avg_power: app.livedata.avg_pwr,
                 timestamp: Utc::now().timestamp(),
             };
+
             let path_str = saved_path
                 .as_ref()
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_default();
+
             match data::save_ride(&conn, &session, &path_str, samples) {
                 Ok(id) => log::info!("Saved ride #{id} with {} samples", samples.len()),
                 Err(e) => log::error!("Failed to persist ride: {e}"),
@@ -167,19 +121,14 @@ async fn main() -> io::Result<()> {
     // somewhere for FIT files, the SQLite DB and bundled workouts.
     let _ = data::ensure_data_dirs();
 
-    // Initialize the terminal (async)
     let mut terminal = init().await?;
-
-    // Live data from the ride
-    let livedata = LiveData::new();
-
-    // Load the rider profile (JSON) instead of hardcoded values.
-    // TODO: Load settings here
     let profile = data::load_profile();
     let userdata = UserData::new(profile.clone());
-
+    let livedata = LiveData::new();
     let mut app = App::new(livedata, userdata);
-    app.set_workout(resolve_workout(profile.ftp));
+    // let settings = Settings::new(load_settings())
+
+    app.set_workout(cli::resolve_workout(profile.ftp));
     app.refresh_strava();
 
     // Arriving with an existing session history turns off the new-rider
@@ -204,10 +153,11 @@ async fn main() -> io::Result<()> {
         });
     }
 
-    // Phase 14: silent update check (non-blocking, 2s timeout, cached).
+    // Silent update check (non-blocking, 2s timeout, cached).
     let (update_tx, mut update_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     {
         let current = App::version_static().to_string();
+
         // Seed banner from cache instantly so offline boot stays snappy.
         if let Some(cached) = update::load_cache().latest_tag
             && update::is_newer(&current, &cached)
@@ -247,7 +197,7 @@ async fn main() -> io::Result<()> {
     app.push_hr_history();
     app.push_rpm_history();
     app.push_velocity_history();
-    app.recompute_metrics(profile.ftp as f32, 1.0);
+    app.recompute_metrics(profile.ftp as u16, 1.0);
 
     // ---- Key events (blocking read moved off the async loop) ---------------
     let (key_tx, key_rx) = mpsc::channel();
@@ -401,7 +351,7 @@ async fn main() -> io::Result<()> {
                 app.push_hr_history();
                 app.push_rpm_history();
                 app.push_velocity_history();
-                app.recompute_metrics(profile.ftp as f32, 1.0);
+                app.recompute_metrics(profile.ftp as u16, 1.0);
 
                 fit.push(RecordSample {
                     timestamp: Utc::now().timestamp(),

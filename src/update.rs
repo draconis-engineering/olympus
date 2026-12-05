@@ -50,15 +50,18 @@ pub fn is_newer(current: &str, latest: &str) -> bool {
 pub fn load_cache() -> UpdateCache {
     load_cache_from(Path::new(CACHE_PATH))
 }
+
 pub fn load_cache_from(path: &Path) -> UpdateCache {
     let Ok(text) = std::fs::read_to_string(path) else {
         return UpdateCache::default();
     };
     serde_json::from_str(&text).unwrap_or_default()
 }
+
 pub fn save_cache(cache: &UpdateCache) -> Result<(), String> {
     save_cache_to(cache, Path::new(CACHE_PATH))
 }
+
 pub fn save_cache_to(cache: &UpdateCache, path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);

@@ -18,7 +18,7 @@ This roadmap was cut 2026-09-04 after a competitive pass against the dominant ri
 | **Garmin / Tacx Training** | Deep Garmin-ecosystem integration (Garmin Connect + Tacx trainers) | Locked to the Garmin/Tacx world. Olympus speaks the open FTMS standard to any trainer and stays offline.              |
 | **TrainerRoad / Zwift**    | Adaptive AI, 3 000 workouts, virtual worlds                        | Full AI coaching, MMO racing. Olympus ships a deterministic `best20×0.95` FTP heuristic and integrates _out_ via FIT. |
 
-**Olympus wins on:** precision ERG (`SetTargetPower` + `ramp_target` FTMS `0x03/0x2AD9`, `src/ble.rs`), accurate NP/IF/TSS/kJ (`src/math.rs`), `rusqlite` + per-second `samples` retro-analytics (`src/data.rs`), headless `tokio` + RPi-in-garage, zero subscription, terminal-native.
+**Olympus wins on:** precision ERG (`SetTargetPower` + `ramp_target` FTMS `0x03/0x2AD9`, `src/ble.rs`), accurate NP/IF/TSS/kJ (`src/math.rs`), `rusqlite` + per-second `samples` retro-analytics (`src/data.rs`), headless `tokio` + RPi-in-garage, zero subscription, terminal-native, and inclusive hardware requirements.
 
 ---
 
@@ -79,7 +79,7 @@ Run `cargo run --release` (optionally `-- path/workout.zwo`). Pair any Bluetooth
 - [ ] Windows `.msi` + macOS `.dmg`, still deferred: both need a code-signing certificate to be installable without warnings, which this project does not have. Not a packaging problem - a credentials problem.
 - [x] **Setup wizard / install scripts** for a future Downloads page: `scripts/install.sh` (Linux/macOS) + `scripts/install.ps1` (Windows) that detect the OS/arch, fetch the matching release artifact (`olympus-<tag>-<os>-<arch>.tar.gz|.zip` + `.sha256`), verify the SHA-256 when published (`OLYMPUS_REQUIRE_CHECKSUM=1` / `-RequireChecksum` to enforce), install the binary plus a `data`-home launcher, seed `data/workouts` + a first-run `profile.json`, and print the platform Bluetooth note. **Auto-update = docs only: re-running the wizard always installs the latest release.**
 - [x] Per-OS Bluetooth setup notes — Windows/macOS (grant Bluetooth permission; no `bluetoothd -E` tweak) alongside the existing Linux guide; the wizard prints the right one for the detected OS.
-- [ ] Downloads page (once the website is ready) links the platform artifacts + wizard, with a pinned release hash so the scripts are auditable.
+- [WIP] Downloads page (once the website is ready) links the platform artifacts + wizard, with a pinned release hash so the scripts are auditable.
 - [x] `scripts/package-release.sh` verified locally: all six target shapes packaged, archive layouts + `.sha256` sidecars round-trip through `sha256sum -c`, filenames match what both wizards request, a partial set is reported and `--strict` refuses it, and `.tar.gz` is byte-identical across runs.
 - [x] `scripts/package-native.sh` verified locally: all six native packages build for both a final and a prerelease tag; internal versions come out right per format (deb `1.1.0~rc1`, rpm `1.1.0~rc1`, Arch `pkgver 1.1.0rc1-1` - Arch drops a `-` suffix, so the script strips it, otherwise an rc would collide with the final release); dependencies land in each format's metadata; the launcher is tested end-to-end (seeds the data home, chdirs, forwards argv, keeps edited data, survives a missing core or share dir); and every bad-input path gives a clear error. Contents are checked by re-opening each package, and permissions are asserted - the two binaries must be owner-executable, the workouts must not. That last check is what makes the staging `chmod` trustworthy rather than assumed. Verified with the Arch package locally; the deb and rpm readers only exist on the release host, so those two are checked in CI.
 - [ ] Verify on a real tag: first end-to-end release, then the setup wizard installs on an untouched machine (VM smoke test) and a `cargo install --path .` smoke test.
@@ -91,7 +91,9 @@ Run `cargo run --release` (optionally `-- path/workout.zwo`). Pair any Bluetooth
 - [x] Strava-first: Garmin Connect has no public upload API, so Garmin→Strava fan-out stays manual; a Zwift bridge is out of scope here.
 - [x] Verify: token-refresh unit tests (`strava::tests` 10 passing); one manual upload e2e against a real account (run `STRAVA_CLIENT_ID`/`STRAVA_CLIENT_SECRET` `cargo run --bin strava-auth`, then Save a ride).
 
-### Phase 13 — Training depth
+## Phaseless - After MVP is met
+
+### Training depth
 
 - [ ] In-app workout creator (TUI editor → writes `data/workouts/name.zwo`).
 - [ ] Plans / weekly calendar reusing `samples` + TSS; `load`/`fatigue` schema columns → fitness/freshness chart.
@@ -114,6 +116,9 @@ Run `cargo run --release` (optionally `-- path/workout.zwo`). Pair any Bluetooth
 - [ ] Refresh the stats page. Things like volume measured in km/h make no sense.
 
 ### Phase 16 - Final Polishing
+
+- [ ] Color palettes and universal 24-bit RGB regardless of platform (Ratatui handles most of this)
+- [ ] Customizable Control Panel Screens
 
 ---
 

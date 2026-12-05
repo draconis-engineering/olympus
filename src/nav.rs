@@ -111,6 +111,8 @@ impl DatabaseSelection {
 #[derive(Default, Debug, PartialEq, Clone, Copy)]
 pub enum SettingsSelection {
     #[default]
+    Appearance,
+    Preferences,
     Bluetooth,
     System,
     User,
@@ -118,7 +120,9 @@ pub enum SettingsSelection {
 }
 
 impl SettingsSelection {
-    const ALL: [SettingsSelection; 4] = [
+    const ALL: [SettingsSelection; 6] = [
+        SettingsSelection::Appearance,
+        SettingsSelection::Preferences,
         SettingsSelection::Bluetooth,
         SettingsSelection::System,
         SettingsSelection::User,

@@ -781,7 +781,7 @@ impl App {
     /// Recomputes the derived ride metrics (power/cadence/HR averages, rolling
     /// windows, NP, IF, TSS, kJ, calories) from the recorded history buffers.
     /// `sample_rate_hz` is how often history is pushed (usually ~1/s).
-    pub fn recompute_metrics(&mut self, ftp: f32, sample_rate_hz: f64) {
+    pub fn recompute_metrics(&mut self, ftp: u16, sample_rate_hz: f64) {
         let sample_len = std::cmp::max(1, sample_rate_hz.round() as usize);
 
         let pwr_20_bins = Self::PWR_20MIN_S / sample_len;
@@ -1670,7 +1670,10 @@ mod tests {
     #[test]
     fn settings_bluetooth_enter_emits_scan() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        app.handle_key_press(KeyCode::Char('s')); // to Settings (Bluetooth panel)
+        app.handle_key_press(KeyCode::Char('s')); // to Settings (Appearance panel by default)
+        // Navigate down to Bluetooth: Appearance -> Preferences -> Bluetooth
+        app.handle_key_press(KeyCode::Down);
+        app.handle_key_press(KeyCode::Down);
         assert_eq!(
             *app.selections.settings(),
             crate::nav::SettingsSelection::Bluetooth
@@ -1686,8 +1689,11 @@ mod tests {
     #[test]
     fn settings_non_bluetooth_enter_is_continue() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        app.handle_key_press(KeyCode::Char('s')); // to Settings (Bluetooth)
-        app.handle_key_press(KeyCode::Down); // -> System, which ignores Enter
+        app.handle_key_press(KeyCode::Char('s')); // to Settings (Appearance panel by default)
+        // Navigate down to System: Appearance -> Preferences -> Bluetooth -> System
+        app.handle_key_press(KeyCode::Down);
+        app.handle_key_press(KeyCode::Down);
+        app.handle_key_press(KeyCode::Down);
         assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Continue);
     }
 
@@ -1867,7 +1873,7 @@ mod tests {
         app.push_hr_history();
         app.push_rpm_history();
         app.push_velocity_history();
-        app.recompute_metrics(200.0, 1.0);
+        app.recompute_metrics(200, 1.0);
         app.handle_key_press(KeyCode::Char('q'));
 
         use ratatui::Terminal;
@@ -2252,7 +2258,7 @@ mod tests {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
         app.handle_key_press(KeyCode::Enter); // start ride
         app.push_power_history();
-        app.recompute_metrics(200.0, 1.0);
+        app.recompute_metrics(200, 1.0);
         let tss_before = app.livedata.tss;
 
         // Pause; the ride clock must not move so the TSS denominator
@@ -2274,7 +2280,7 @@ mod tests {
         app.push_hr_history();
         app.push_rpm_history();
         app.push_velocity_history();
-        app.recompute_metrics(200.0, 1.0);
+        app.recompute_metrics(200, 1.0);
 
         use ratatui::Terminal;
         use ratatui::backend::TestBackend;

@@ -17,6 +17,7 @@
 */
 
 use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField};
+use super::color::Palette;
 use super::math::{coggan_pwr_model, olt_hr_model, zone2color};
 use super::nav::{MainSelection, SettingsSelection};
 use tui_big_text::{BigText, PixelSize};
@@ -51,17 +52,22 @@ where
 }
 
 /// Build a braille line chart rendered onto the given rectangle.
-fn line_chart<'a>(points: &'a [(f64, f64)], color: Color, max_y: f64) -> Chart<'a> {
+fn line_chart<'a>(
+    points: &'a [(f64, f64)],
+    color: Color,
+    palette: &Palette,
+    max_y: f64,
+) -> Chart<'a> {
     let dataset = Dataset::default()
         .marker(Marker::Braille)
         .graph_type(GraphType::Line)
         .style(Style::default().fg(color))
         .data(points);
     let x_axis = Axis::default()
-        .style(Style::default().fg(Color::DarkGray))
+        .style(Style::default().fg(palette.muted))
         .bounds([0.0, (points.len() as f64).max(1.0) - 1.0]);
     let y_axis = Axis::default()
-        .style(Style::default().fg(Color::DarkGray))
+        .style(Style::default().fg(palette.muted))
         .bounds([0.0, max_y]);
     Chart::new(vec![dataset]).x_axis(x_axis).y_axis(y_axis)
 }
@@ -88,19 +94,23 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 
 /// Draw the `?` keybind reference overlay.
 fn render_help(frame: &mut Frame, area: Rect) {
+    let palette = Palette::default();
+    let text = palette.text;
+    let muted = palette.muted;
+    let accent = palette.accent;
     let popup = centered_rect(62, 84, area);
     frame.render_widget(Clear, popup);
     let key = |k: &str, d: &str| {
         Line::from(vec![
-            Span::styled(format!("{k:<17}"), Style::default().fg(Color::White)),
-            Span::styled(format!("{d:>2}"), Style::default().fg(Color::White)),
+            Span::styled(format!("{k:<17}"), Style::default().fg(text)),
+            Span::styled(format!("{d:>2}"), Style::default().fg(text)),
         ])
     };
     let section = |title: &str| {
         Line::from(Span::styled(
             format!("{title} "),
             Style::default()
-                .fg(Color::White)
+                .fg(text)
                 .add_modifier(Modifier::BOLD),
         ))
     };
@@ -137,7 +147,7 @@ fn render_help(frame: &mut Frame, area: Rect) {
         Line::from(""),
         Line::from(Span::styled(
             "Stats are recomputed from saved rides; accept an FTP suggestion from the summary to keep zones fresh.",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(muted),
         )),
     ];
     frame.render_widget(
@@ -147,7 +157,7 @@ fn render_help(frame: &mut Frame, area: Rect) {
                     .borders(Borders::ALL)
                     .border_type(BorderType::Rounded)
                     .title(" Keybinds ")
-                    .border_style(Style::default().fg(Color::Cyan)),
+                    .border_style(Style::default().fg(accent)),
             )
             .alignment(Alignment::Left),
         popup,
@@ -156,6 +166,10 @@ fn render_help(frame: &mut Frame, area: Rect) {
 
 /// Draw the "are you sure you want to quit?" confirmation dialog.
 fn render_confirm_quit(frame: &mut Frame, area: Rect) {
+    let palette = Palette::default();
+    let text = palette.text;
+    let muted = palette.muted;
+    let accent_red = palette.red;
     let popup = centered_rect(44, 26, area);
     frame.render_widget(Clear, popup);
     let lines = vec![
@@ -163,21 +177,21 @@ fn render_confirm_quit(frame: &mut Frame, area: Rect) {
         Line::from(Span::styled(
             "Are you sure you want to quit?",
             Style::default()
-                .fg(Color::White)
+                .fg(text)
                 .add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center),
         Line::from(""),
         Line::from(Span::styled(
             "Any unsaved ride data will be lost.",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(muted),
         ))
         .alignment(Alignment::Center),
         Line::from(""),
         Line::from(vec![
-            Span::styled("[ Y ] Yes", Style::default().fg(Color::Red)),
+            Span::styled("[ Y ] Yes", Style::default().fg(accent_red)),
             Span::from("     "),
-            Span::styled("[ N / Esc ] No", Style::default().fg(Color::White)),
+            Span::styled("[ N / Esc ] No", Style::default().fg(text)),
         ])
         .alignment(Alignment::Center),
         Line::from(""),
@@ -189,7 +203,7 @@ fn render_confirm_quit(frame: &mut Frame, area: Rect) {
                     .borders(Borders::ALL)
                     .border_type(BorderType::Rounded)
                     .title(" Quit ")
-                    .border_style(Style::default().fg(Color::Red)),
+                    .border_style(Style::default().fg(accent_red)),
             )
             .alignment(Alignment::Center),
         popup,
@@ -209,11 +223,19 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
     };
     let popup = centered_rect(68, 62, area);
     frame.render_widget(Clear, popup);
+
+    // --- Theme (Palette-driven) ---
+    let palette = Palette::default();
+    let accent_blue = palette.accent;
+    let muted = palette.muted;
+    let text = palette.text;
+    let accent_yellow = palette.yellow;
+
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .title(" Ride Summary ")
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(accent_blue));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
 
@@ -224,44 +246,44 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
         Line::from(Span::styled(
             " Ride complete — save your session?",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(accent_blue)
                 .add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from(vec![
-            Span::styled("Time:     ", Color::DarkGray),
+            Span::styled("Time:     ", Style::default().fg(muted)),
             Span::raw(format!("{h:02}:{m:02}:{s:02}")),
-            Span::styled("    Distance: ", Color::DarkGray),
+            Span::styled("    Distance: ", Style::default().fg(muted)),
             Span::raw(format!("{:.2} km", d.elapsed_distance)),
         ]),
         Line::from(vec![
-            Span::styled("Avg Pwr:  ", Color::DarkGray),
+            Span::styled("Avg Pwr:  ", Style::default().fg(muted)),
             Span::raw(format!("{} W", d.avg_pwr)),
-            Span::styled("    Max Pwr:  ", Color::DarkGray),
+            Span::styled("    Max Pwr:  ", Style::default().fg(muted)),
             Span::raw(format!("{} W", d.max_pwr)),
         ]),
         Line::from(vec![
-            Span::styled("Avg HR:   ", Color::DarkGray),
+            Span::styled("Avg HR:   ", Style::default().fg(muted)),
             Span::raw(format!("{} bpm", d.avg_hr)),
-            Span::styled("    Max HR:   ", Color::DarkGray),
+            Span::styled("    Max HR:   ", Style::default().fg(muted)),
             Span::raw(format!("{} bpm", d.max_hr)),
         ]),
         Line::from(vec![
-            Span::styled("Avg Spd:  ", Color::DarkGray),
+            Span::styled("Avg Spd:  ", Style::default().fg(muted)),
             Span::raw(format!("{avg_speed:.1} km/h")),
-            Span::styled("    Max Spd:  ", Color::DarkGray),
+            Span::styled("    Max Spd:  ", Style::default().fg(muted)),
             Span::raw(format!("{:.1} km/h", d.max_vel)),
         ]),
         Line::from(vec![
-            Span::styled("Calories: ", Color::DarkGray),
+            Span::styled("Calories: ", Style::default().fg(muted)),
             Span::raw(format!("{:.0} kcal", d.calories)),
-            Span::styled("    TSS: ", Color::DarkGray),
+            Span::styled("    TSS: ", Style::default().fg(muted)),
             Span::raw(format!("{:.0}", d.tss)),
         ]),
         Line::from(vec![
-            Span::styled("NP:       ", Color::DarkGray),
+            Span::styled("NP:       ", Style::default().fg(muted)),
             Span::raw(format!("{:.0} W", d.normalized_pwr)),
-            Span::styled("    IF: ", Color::DarkGray),
+            Span::styled("    IF: ", Style::default().fg(muted)),
             Span::raw(format!("{:.2}", d.ifac)),
         ]),
     ];
@@ -273,17 +295,17 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
     let hints = vec![
         Line::from(Span::styled(
             "[S / Y] Save    [D / N] Discard    [R / Esc] Resume",
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(accent_yellow),
         ))
         .alignment(Alignment::Center),
         Line::from(Span::styled(
             "Save writes a .fit file + session history.",
-            Color::DarkGray,
+            Style::default().fg(muted),
         ))
         .alignment(Alignment::Center),
         Line::from(Span::styled(
             "FIT ready at data/.fit/ride_*.fit — drag to Garmin Connect (auto-syncs to Strava).",
-            Color::DarkGray,
+            Style::default().fg(muted),
         ))
         .alignment(Alignment::Center),
     ];
@@ -314,7 +336,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
             Line::from(Span::styled(
                 "FTP suggestion",
                 Style::default()
-                    .fg(Color::Cyan)
+                    .fg(accent_blue)
                     .add_modifier(Modifier::BOLD),
             ))
             .alignment(Alignment::Center),
@@ -324,16 +346,16 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
                     "{window_label} ≈ {} W  →  {} W (× {multiplier:.2})",
                     best, suggested
                 ),
-                Style::default().fg(Color::White),
+                Style::default().fg(text),
             ))
             .alignment(Alignment::Center),
             Line::from(Span::styled(
                 format!("Current FTP: {} W", app.userdata().profile.ftp),
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(muted),
             ))
             .alignment(Alignment::Center),
             Line::from(""),
-            Line::from(Span::styled(coach, Style::default().fg(Color::DarkGray)))
+            Line::from(Span::styled(coach, Style::default().fg(muted)))
                 .alignment(Alignment::Center),
             Line::from(""),
             Line::from(Span::styled(
@@ -341,7 +363,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
                     "[ Y ] Update FTP    [ N / Esc ] Keep {} W",
                     app.userdata().profile.ftp
                 ),
-                Style::default().fg(Color::Yellow),
+                Style::default().fg(accent_yellow),
             ))
             .alignment(Alignment::Center),
             Line::from(""),
@@ -353,7 +375,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
                         .borders(Borders::ALL)
                         .border_type(BorderType::Rounded)
                         .title(" Train Smarter ")
-                        .border_style(Style::default().fg(Color::Cyan)),
+                        .border_style(Style::default().fg(accent_blue)),
                 )
                 .alignment(Alignment::Center),
             popup,
@@ -363,9 +385,12 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
 
 /// Footer rendering function
 fn footer(current: Screen, app: &App) -> Paragraph<'_> {
-    let hlgt_stl = Style::default().fg(Color::Green);
+    let palette = Palette::default();
+    let muted = palette.muted;
+    let accent_blue = palette.accent;
+    let hlgt_stl = Style::default().fg(accent_blue).add_modifier(Modifier::BOLD);
     let bhlgt_stl = Style::default().add_modifier(Modifier::BOLD);
-    let sep = Span::styled(" | ", hlgt_stl.fg(Color::Gray));
+    let sep = Span::styled(" | ", hlgt_stl.fg(muted));
 
     // Initialize un-highlighted
     let mainspan = Span::styled(" Main page", bhlgt_stl);
@@ -389,7 +414,7 @@ fn footer(current: Screen, app: &App) -> Paragraph<'_> {
     let footerline = Line::from(footerspan);
     let footerblock = Block::default()
         .borders(Borders::LEFT | Borders::RIGHT | Borders::TOP)
-        .fg(Color::DarkGray)
+        .fg(muted)
         .border_type(BorderType::Rounded);
 
     Paragraph::new(footerline).block(footerblock)
@@ -402,18 +427,23 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
     let selected = app.selections().main();
     let (conn_name, conn_state) = app.connection();
 
-    // --- Theme ---
-    let accent_red = Color::Red;
-    let accent_blue = Color::LightCyan;
-    let dim = Color::DarkGray;
+    // --- Theme (Palette-driven) ---
+    let palette = Palette::default();
+    let accent_red = palette.red;
+    let accent_blue = palette.accent;
+    let dim = palette.muted;
 
     // --- Layout ---
     // [ status bar (full width) ]
     // [ pinned menu | BigText logo + info panel ]
     // [ keybind bar (full width) ]
-    let [status_area, body_area] = Layout::default()
+    let [status_area, body_area, keys_area] = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(10)])
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(10),
+            Constraint::Length(2),
+        ])
         .areas(area);
 
     let [menu_area, content_area] = Layout::default()
@@ -426,41 +456,40 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         .constraints([Constraint::Length(9), Constraint::Min(1)])
         .areas(content_area);
 
-    // --- Right content: BigText logo + info panel ---
-    let logo = BigText::builder()
-        .pixel_size(PixelSize::Full)
-        .style(Style::default().fg(accent_red))
-        .lines(vec![Line::from("OLYMPUS")])
-        .alignment(Alignment::Center)
-        .build();
-    frame.render_widget(BigText::from(logo), logo_area);
-
     // --- Status bar ---
     let conn_style = match &conn_state {
-        BleUiState::Connected => Color::Green,
-        BleUiState::Error(_) => Color::Red,
-        _ => Color::Yellow,
+        BleUiState::Connected => palette.green,
+        BleUiState::Error(_) => palette.red,
+        _ => palette.muted,
     };
-
+    let workout_label = match app.workout() {
+        Some(w) => {
+            let name = w.name.clone().unwrap_or_else(|| "Workout".to_string());
+            format!("{name} — {} min", w.total_seconds / 60)
+        }
+        None => "none".to_string(),
+    };
+    let ftp = userdata.ftp();
     let strava_label = if app.strava_connected {
         "Strava: connected".to_string()
     } else {
         "Strava: not linked".to_string()
     };
-
     let status_lines = vec![
         Line::from(vec![
             Span::styled(" Trainer:  ", Style::default().fg(dim)),
-            Span::styled(conn_name.clone(), Style::default().fg(Color::White)),
+            Span::styled(conn_name.clone(), Style::default().fg(palette.text)),
             Span::styled(
                 format!(" [{}]", conn_state.label()),
                 Style::default().fg(conn_style).add_modifier(Modifier::BOLD),
             ),
+            Span::styled("   |   Workout:  ", Style::default().fg(dim)),
+            Span::styled(workout_label.clone(), Style::default().fg(palette.text)),
             Span::styled("   |   FTP ", Style::default().fg(dim)),
             Span::styled(
-                userdata.ftp().to_string(),
+                ftp.to_string(),
                 Style::default()
-                    .fg(Color::Magenta)
+                    .fg(palette.magenta)
                     .add_modifier(Modifier::BOLD),
             ),
         ]),
@@ -469,7 +498,7 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(
                 strava_label,
                 if app.strava_connected {
-                    Style::default().fg(Color::Green)
+                    Style::default().fg(palette.green)
                 } else {
                     Style::default().fg(dim)
                 },
@@ -483,7 +512,7 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(
                 format!("Last: {}W / {}bpm", livedata.crnt_pwr, livedata.crnt_hr),
                 if livedata.crnt_pwr > 0 {
-                    Style::default().fg(Color::White)
+                    Style::default().fg(palette.text)
                 } else {
                     Style::default().fg(dim)
                 },
@@ -494,7 +523,7 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         .title(" STATUS ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(dim));
+        .border_style(Style::default().fg(accent_blue));
     frame.render_widget(
         Paragraph::new(status_lines).block(status_block),
         status_area,
@@ -515,8 +544,8 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         let is_selected = *sel == *selected;
         let style = if is_selected {
             Style::default()
-                .fg(Color::White)
-                .bg(Color::LightRed)
+                .fg(palette.text)
+                .bg(palette.secondary)
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(dim)
@@ -541,36 +570,37 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         .title(" MENU ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(dim));
+        .border_style(Style::default().fg(accent_blue));
     frame.render_widget(Paragraph::new(menu_lines), menu_block.inner(menu_area));
     frame.render_widget(menu_block, menu_area);
 
-    let workout_label = match app.workout() {
-        Some(w) => {
-            let name = w.name.clone().unwrap_or_else(|| "Workout".to_string());
-            format!("{name} — {} min", w.total_seconds / 60)
-        }
-        None => "none".to_string(),
-    };
+    // --- Right content: BigText logo + info panel ---
+    let logo = BigText::builder()
+        .pixel_size(PixelSize::Full)
+        .style(Style::default().fg(accent_red))
+        .lines(vec![Line::from("OLYMPUS")])
+        .alignment(Alignment::Center)
+        .build();
+    frame.render_widget(logo, logo_area);
 
     let info_lines = vec![
         Line::from(Span::styled(
             "Free open-source turbo trainer — by Draconis",
-            Style::default().fg(dim),
+            Style::default().fg(accent_blue),
         ))
         .alignment(Alignment::Center),
         Line::from(""),
         Line::from(vec![
             Span::styled("Workout:  ", Style::default().fg(dim)),
-            Span::styled(workout_label, Style::default().fg(Color::White)),
+            Span::styled(workout_label.clone(), Style::default().fg(palette.text)),
         ])
         .alignment(Alignment::Center),
         Line::from(vec![
             Span::styled("FTP:      ", Style::default().fg(dim)),
             Span::styled(
-                userdata.ftp().to_string(),
+                ftp.to_string(),
                 Style::default()
-                    .fg(Color::Magenta)
+                    .fg(palette.magenta)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(" W", Style::default().fg(dim)),
@@ -581,7 +611,7 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(
                 format!("{}W / {}bpm", livedata.crnt_pwr, livedata.crnt_hr),
                 if livedata.crnt_pwr > 0 {
-                    Style::default().fg(Color::White)
+                    Style::default().fg(palette.text)
                 } else {
                     Style::default().fg(dim)
                 },
@@ -590,6 +620,41 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         .alignment(Alignment::Center),
     ];
     frame.render_widget(Paragraph::new(info_lines), info_area);
+
+    // --- Keybind bar ---
+    let keybinds = Line::from(vec![
+        Span::styled("↑/↓  pick   ", Style::default().fg(dim)),
+        Span::styled(
+            "Enter",
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("  start   ", Style::default().fg(dim)),
+        Span::styled(
+            "d",
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("  workouts   ", Style::default().fg(dim)),
+        Span::styled(
+            "s",
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("  settings   ", Style::default().fg(dim)),
+        Span::styled(
+            "q",
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("  quit", Style::default().fg(dim)),
+    ])
+    .alignment(Alignment::Center);
+    frame.render_widget(keybinds, keys_area);
 }
 
 /// Idle "ready" panel for the Control screen: shown whenever no ride is in
@@ -597,11 +662,19 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
 /// tells the rider how to start, instead of painting a live dashboard out of
 /// zeros.
 fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
+    let palette = Palette::default();
+    let accent = palette.accent;
+    let muted = palette.muted;
+    let text = palette.text;
+    let subtext = palette.subtext;
+    let green = palette.green;
+    let red = palette.red;
+
     let (conn_name, conn_state) = app.connection();
     let conn_style = match &conn_state {
-        BleUiState::Connected => Color::Green,
-        BleUiState::Error(_) => Color::Red,
-        _ => Color::Yellow,
+        BleUiState::Connected => green,
+        BleUiState::Error(_) => red,
+        _ => muted,
     };
 
     let workout_note = match app.workout() {
@@ -616,7 +689,7 @@ fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         .title(" CONTROL PANEL ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(accent));
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -626,46 +699,46 @@ fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         Line::from(Span::styled(
             "  READY — NO RIDE IN PROGRESS  ",
             Style::default()
-                .fg(Color::White)
+                .fg(text)
                 .add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center),
         Line::from(""),
         Line::from(vec![
-            Span::styled("Trainer:  ", Style::default().fg(Color::DarkGray)),
-            Span::styled(conn_name, Style::default().fg(Color::White)),
+            Span::styled("Trainer:  ", Style::default().fg(muted)),
+            Span::styled(conn_name, Style::default().fg(text)),
             Span::styled(
                 format!("  [{}]", conn_state.label()),
                 Style::default().fg(conn_style).add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
-            Span::styled("Strap:    ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Strap:    ", Style::default().fg(muted)),
             if app.strap_connected() {
-                Span::styled(app.strap_name.clone(), Style::default().fg(Color::White))
+                Span::styled(app.strap_name.clone(), Style::default().fg(text))
             } else {
                 Span::styled(
                     "none — HR from the trainer (if it reports one)",
-                    Style::default().fg(Color::Gray),
+                    Style::default().fg(subtext),
                 )
             },
         ]),
         Line::from(vec![
-            Span::styled("Workout:  ", Style::default().fg(Color::DarkGray)),
-            Span::styled(workout_note, Style::default().fg(Color::Gray)),
+            Span::styled("Workout:  ", Style::default().fg(muted)),
+            Span::styled(workout_note, Style::default().fg(subtext)),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             "Start a ride:  Enter / Space   ·   Pick a workout:  Database (d)",
-            Style::default().fg(Color::Gray),
+            Style::default().fg(subtext),
         )),
         Line::from(Span::styled(
             "Pair a trainer:  Settings (s) → Bluetooth → Enter to scan",
-            Style::default().fg(Color::Gray),
+            Style::default().fg(subtext),
         )),
         Line::from(Span::styled(
             "Back:  m   ·   Keybinds:  ?",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(muted),
         ))
         .alignment(Alignment::Center),
     ];
@@ -683,6 +756,9 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
 
     let livedata = app.livedata();
     let userdata = app.userdata();
+
+    // --- Theme (Palette-driven) ---
+    let palette = Palette::default();
 
     // ============================================================
     // MAIN LAYOUT
@@ -744,10 +820,10 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
             format!("{}", pwr_zone),
             Style::default().fg(pwr_color).add_modifier(Modifier::BOLD),
         ),
-        Span::styled("  /  ", Style::default().fg(Color::DarkGray)),
+        Span::styled("  /  ", Style::default().fg(palette.muted)),
         Span::styled(
             format!("FTP {}W", userdata.profile.ftp),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(palette.muted),
         ),
     ]);
 
@@ -760,6 +836,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     } else {
         PixelSize::Quadrant
     };
+
     let pwr_big = BigText::builder()
         .pixel_size(pwr_pixel)
         .style(Style::default().fg(pwr_color))
@@ -775,55 +852,58 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let pwr_max = (pwr_hist_max).max(userdata.profile.ftp as f64).max(10.0) * 1.1;
     let pwr_points = tail_points(&pwr_hist, pwr_graph.width as usize, |v| v);
 
-    frame.render_widget(line_chart(&pwr_points, pwr_color, pwr_max), pwr_graph);
+    frame.render_widget(
+        line_chart(&pwr_points, pwr_color, &palette, pwr_max),
+        pwr_graph,
+    );
 
     // --- Power footer ---
 
     let pwr_footer_lines = vec![
         Line::from(vec![
-            Span::styled("TARGET ", Style::default().fg(Color::DarkGray)),
+            Span::styled("TARGET ", Style::default().fg(palette.muted)),
             Span::styled(
                 format!("{}W", livedata.target_pwr),
                 Style::default()
-                    .fg(Color::Yellow)
+                    .fg(palette.yellow)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::raw("    "),
-            Span::styled("AVG ", Style::default().fg(Color::DarkGray)),
+            Span::styled("AVG ", Style::default().fg(palette.muted)),
             Span::styled(
                 format!("{}W", livedata.avg_pwr),
-                Style::default().fg(Color::White),
+                Style::default().fg(palette.text),
             ),
             Span::raw("    "),
-            Span::styled("MAX ", Style::default().fg(Color::DarkGray)),
+            Span::styled("MAX ", Style::default().fg(palette.muted)),
             Span::styled(
                 format!("{}W", livedata.max_pwr),
-                Style::default().fg(Color::White),
+                Style::default().fg(palette.text),
             ),
         ]),
         Line::from(vec![
-            Span::styled("20m ", Style::default().fg(Color::DarkGray)),
+            Span::styled("20m ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}W", livedata.avg_20min_pwr)),
             Span::raw("    "),
-            Span::styled("10m ", Style::default().fg(Color::DarkGray)),
+            Span::styled("10m ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}W", livedata.avg_10min_pwr)),
             Span::raw("    "),
-            Span::styled("5m ", Style::default().fg(Color::DarkGray)),
+            Span::styled("5m ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}W", livedata.avg_5min_pwr)),
             Span::raw("    "),
-            Span::styled("3m ", Style::default().fg(Color::DarkGray)),
+            Span::styled("3m ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}W", livedata.avg_3min_pwr)),
             Span::raw("    "),
-            Span::styled("1m ", Style::default().fg(Color::DarkGray)),
+            Span::styled("1m ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}W", livedata.avg_1min_pwr)),
             Span::raw("    "),
-            Span::styled("30s ", Style::default().fg(Color::DarkGray)),
+            Span::styled("30s ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}W", livedata.avg_30sec_pwr)),
             Span::raw("    "),
-            Span::styled("10s ", Style::default().fg(Color::DarkGray)),
+            Span::styled("10s ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}W", livedata.avg_10sec_pwr)),
             Span::raw("    "),
-            Span::styled("3s ", Style::default().fg(Color::DarkGray)),
+            Span::styled("3s ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}W", livedata.avg_3sec_pwr)),
         ]),
     ];
@@ -845,7 +925,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let hrblock = Block::default()
         .title(" HEART RATE ")
         .borders(Borders::ALL)
-        .fg(Color::Red)
+        .fg(palette.red)
         .border_type(BorderType::Rounded);
 
     let hrinner = hrblock.inner(hrrect);
@@ -867,7 +947,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     };
     let hr_big = BigText::builder()
         .pixel_size(hr_pixel)
-        .style(Style::default().fg(Color::Red))
+        .style(Style::default().fg(palette.red))
         .lines(vec![format!("{} BPM", livedata.crnt_hr).into()])
         .build();
 
@@ -880,22 +960,27 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let hr_max = hr_hist_max.max(userdata.profile.max_hr as f64).max(1.0) * 1.1;
     let hr_points = tail_points(&hr_hist, hr_graph.width as usize, |v| v);
 
-    frame.render_widget(line_chart(&hr_points, Color::Red, hr_max), hr_graph);
+    frame.render_widget(
+        line_chart(&hr_points, palette.red, &palette, hr_max),
+        hr_graph,
+    );
 
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(
                 "Z",
-                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(palette.red)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::raw(format!("{} ", hr_zone)),
-            Span::styled("MAX", Style::default().fg(Color::DarkGray)),
+            Span::styled("MAX", Style::default().fg(palette.muted)),
             Span::raw(format!(" {}%", hr_percent)),
             Span::raw("    "),
-            Span::styled("AVG ", Style::default().fg(Color::DarkGray)),
+            Span::styled("AVG ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}", livedata.avg_hr)),
             Span::raw("    "),
-            Span::styled("TRGT ", Style::default().fg(Color::DarkGray)),
+            Span::styled("TRGT ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}", livedata.target_hrz)),
         ]))
         .alignment(Alignment::Center),
@@ -909,7 +994,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let rpmblock = Block::default()
         .title(" CADENCE ")
         .borders(Borders::ALL)
-        .fg(Color::LightBlue)
+        .fg(palette.blue)
         .border_type(BorderType::Rounded);
 
     let rpminner = rpmblock.inner(rpmrect);
@@ -927,10 +1012,10 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(
                 format!("{}", livedata.crnt_rpm),
                 Style::default()
-                    .fg(Color::LightBlue)
+                    .fg(palette.blue)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(" RPM", Style::default().fg(Color::DarkGray)),
+            Span::styled(" RPM", Style::default().fg(palette.muted)),
         ]))
         .alignment(Alignment::Center),
         rpm_value,
@@ -941,19 +1026,19 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let rpm_max = rpm_hist_max.max(1.0) * 1.1;
     let rpm_points = tail_points(&rpm_hist, rpm_graph.width as usize, |v| v);
     frame.render_widget(
-        line_chart(&rpm_points, Color::LightBlue, rpm_max),
+        line_chart(&rpm_points, palette.blue, &palette, rpm_max),
         rpm_graph,
     );
 
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled("MAX ", Style::default().fg(Color::DarkGray)),
+            Span::styled("MAX ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}", livedata.max_rpm)),
             Span::raw("    "),
-            Span::styled("AVG ", Style::default().fg(Color::DarkGray)),
+            Span::styled("AVG ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}", livedata.avg_rpm)),
             Span::raw("    "),
-            Span::styled("TRGT ", Style::default().fg(Color::DarkGray)),
+            Span::styled("TRGT ", Style::default().fg(palette.muted)),
             Span::raw(format!("{}", livedata.target_rpm)),
         ]))
         .alignment(Alignment::Center),
@@ -967,7 +1052,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let velblock = Block::default()
         .title(" SPEED ")
         .borders(Borders::ALL)
-        .fg(Color::Green)
+        .fg(palette.green)
         .border_type(BorderType::Rounded);
 
     let velinner = velblock.inner(velrect);
@@ -985,10 +1070,10 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(
                 format!("{:.1}", livedata.crnt_vel),
                 Style::default()
-                    .fg(Color::Green)
+                    .fg(palette.green)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(" KM/H", Style::default().fg(Color::DarkGray)),
+            Span::styled(" KM/H", Style::default().fg(palette.muted)),
         ]))
         .alignment(Alignment::Center),
         vel_value,
@@ -998,13 +1083,16 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let vel_hist_max = vel_hist.iter().copied().fold(0.0, f64::max);
     let vel_max = vel_hist_max.max(1.0) * 1.1;
     let vel_points = tail_points(&vel_hist, vel_graph.width as usize, |v| v);
-    frame.render_widget(line_chart(&vel_points, Color::Green, vel_max), vel_graph);
+    frame.render_widget(
+        line_chart(&vel_points, palette.green, &palette, vel_max),
+        vel_graph,
+    );
 
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled("AVG ", Style::default().fg(Color::DarkGray)),
+            Span::styled("AVG ", Style::default().fg(palette.muted)),
             Span::raw(format!("{:.1}", livedata.avg_vel)),
-            Span::styled("  MAX ", Style::default().fg(Color::DarkGray)),
+            Span::styled("  MAX ", Style::default().fg(palette.muted)),
             Span::raw(format!("{:.1}", livedata.max_vel)),
         ]))
         .alignment(Alignment::Center),
@@ -1018,7 +1106,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let pwrzblock = Block::default()
         .title(" POWER ZONES ")
         .borders(Borders::ALL)
-        .fg(Color::DarkGray)
+        .fg(palette.muted)
         .border_type(BorderType::Rounded);
 
     let pwrzinner = pwrzblock.inner(pwrzrect);
@@ -1071,7 +1159,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let statblock = Block::default()
         .title(" RIDE STATS ")
         .borders(Borders::ALL)
-        .fg(Color::DarkGray)
+        .fg(palette.muted)
         .border_type(BorderType::Rounded);
 
     let statinner = statblock.inner(statrect);
@@ -1114,7 +1202,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let intvlblock = Block::default()
         .title(" INTERVALS ")
         .borders(Borders::ALL)
-        .fg(Color::DarkGray)
+        .fg(palette.muted)
         .border_type(BorderType::Rounded);
 
     let intvlinner = intvlblock.inner(intvlrect);
@@ -1142,27 +1230,27 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
                         Line::from(Span::styled(
                             format!("{name}  {step_no}/{step_total}"),
                             Style::default()
-                                .fg(Color::Cyan)
+                                .fg(palette.accent)
                                 .add_modifier(Modifier::BOLD),
                         )),
                         Line::from(""),
                         Line::from(vec![
-                            Span::styled("TARGET ", Color::DarkGray),
+                            Span::styled("TARGET ", palette.muted),
                             Span::styled(
                                 format!("{}W", step.target_power),
                                 Style::default()
-                                    .fg(Color::Yellow)
+                                    .fg(palette.yellow)
                                     .add_modifier(Modifier::BOLD),
                             ),
                         ]),
                         Line::from(""),
                         Line::from(Span::styled(
                             format!("in {:02}:{:02}", done / 60, done % 60),
-                            Color::LightGreen,
+                            palette.green,
                         )),
                         Line::from(Span::styled(
                             format!("rem {:02}:{:02}", remain / 60, remain % 60),
-                            Color::LightRed,
+                            palette.red,
                         )),
                     ]
                 }
@@ -1176,11 +1264,11 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
                         Line::from(Span::styled(
                             format!("{name}  {state}"),
                             Style::default()
-                                .fg(Color::Yellow)
+                                .fg(palette.yellow)
                                 .add_modifier(Modifier::BOLD),
                         )),
                         Line::from(""),
-                        Line::from(Span::styled(format!("{elapsed}/{total}s"), Color::DarkGray)),
+                        Line::from(Span::styled(format!("{elapsed}/{total}s"), palette.muted)),
                     ]
                 }
             }
@@ -1189,11 +1277,11 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
             Line::from(Span::styled(
                 "FREE RIDE",
                 Style::default()
-                    .fg(Color::Green)
+                    .fg(palette.green)
                     .add_modifier(Modifier::BOLD),
             )),
             Line::from(""),
-            Line::from(Span::styled("ERC off - ride freely", Color::DarkGray)),
+            Line::from(Span::styled("ERC off - ride freely", palette.muted)),
         ],
     };
 
@@ -1209,7 +1297,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let sysblock = Block::default()
         .title(" SYSTEM ")
         .borders(Borders::ALL)
-        .fg(Color::DarkGray)
+        .fg(palette.muted)
         .border_type(BorderType::Rounded);
 
     let sysinner = sysblock.inner(sysrect);
@@ -1227,56 +1315,56 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     // Real trainer connection status (name + state, color-coded).
     let (conn_name, conn_state) = app.connection();
     let conn_style = match &conn_state {
-        BleUiState::Connected => Color::Green,
-        BleUiState::Error(_) => Color::Red,
-        _ => Color::DarkGray,
+        BleUiState::Connected => palette.green,
+        BleUiState::Error(_) => palette.red,
+        _ => palette.muted,
     };
 
     let systext = Paragraph::new(vec![
         Line::from(vec![
-            Span::styled("BT        ", Style::default().fg(Color::DarkGray)),
-            Span::styled(conn_name.to_string(), Style::default().fg(Color::White)),
+            Span::styled("BT        ", Style::default().fg(palette.muted)),
+            Span::styled(conn_name.to_string(), Style::default().fg(palette.text)),
             Span::styled(
                 format!("  [{}]", conn_state.label()),
                 Style::default().fg(conn_style).add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
-            Span::styled("STRAP     ", Style::default().fg(Color::DarkGray)),
+            Span::styled("STRAP     ", Style::default().fg(palette.muted)),
             if app.strap_connected() {
-                Span::styled(app.strap_name.clone(), Style::default().fg(Color::Green))
+                Span::styled(app.strap_name.clone(), Style::default().fg(palette.green))
             } else {
-                Span::styled("none", Style::default().fg(Color::DarkGray))
+                Span::styled("none", Style::default().fg(palette.muted))
             },
         ]),
         Line::from(vec![
-            Span::styled("UPTIME    ", Style::default().fg(Color::DarkGray)),
+            Span::styled("UPTIME    ", Style::default().fg(palette.muted)),
             Span::raw(uptime_str),
         ]),
         Line::from(vec![
-            Span::styled("VERSION   ", Style::default().fg(Color::DarkGray)),
+            Span::styled("VERSION   ", Style::default().fg(palette.muted)),
             Span::raw(app.version().to_string()),
         ]),
         Line::from(vec![
-            Span::styled("FTP       ", Style::default().fg(Color::DarkGray)),
+            Span::styled("FTP       ", Style::default().fg(palette.muted)),
             Span::raw(format!("{} W", userdata.profile.ftp)),
         ]),
         Line::from(vec![
-            Span::styled("MAX HR    ", Style::default().fg(Color::DarkGray)),
+            Span::styled("MAX HR    ", Style::default().fg(palette.muted)),
             Span::raw(format!("{} BPM", userdata.profile.max_hr)),
         ]),
         Line::from(vec![
-            Span::styled("POWER     ", Style::default().fg(Color::DarkGray)),
+            Span::styled("POWER     ", Style::default().fg(palette.muted)),
             Span::styled(
                 format!("{} W", livedata.crnt_pwr),
-                Style::default().fg(Color::Yellow),
+                Style::default().fg(palette.yellow),
             ),
         ]),
         Line::from(vec![
-            Span::styled("HR        ", Style::default().fg(Color::DarkGray)),
+            Span::styled("HR        ", Style::default().fg(palette.muted)),
             Span::styled(
                 format!("{} BPM", livedata.crnt_hr),
-                Style::default().fg(Color::Red),
+                Style::default().fg(palette.red),
             ),
         ]),
     ]);
@@ -1291,16 +1379,16 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     ])
     .areas(area);
     let hint_line = Line::from(vec![
-        Span::styled("[+/-]", Style::default().fg(Color::Yellow)),
-        Span::styled("W  ", Style::default().fg(Color::DarkGray)),
-        Span::styled("[n/p]", Style::default().fg(Color::Yellow)),
-        Span::styled("step  ", Style::default().fg(Color::DarkGray)),
-        Span::styled("[e]", Style::default().fg(Color::Yellow)),
-        Span::styled("ERG  ", Style::default().fg(Color::DarkGray)),
-        Span::styled("[Space]", Style::default().fg(Color::Yellow)),
-        Span::styled("pause  ", Style::default().fg(Color::DarkGray)),
-        Span::styled("[Q]", Style::default().fg(Color::Red)),
-        Span::styled("finish", Style::default().fg(Color::DarkGray)),
+        Span::styled("[+/-]", Style::default().fg(palette.yellow)),
+        Span::styled("W  ", Style::default().fg(palette.muted)),
+        Span::styled("[n/p]", Style::default().fg(palette.yellow)),
+        Span::styled("step  ", Style::default().fg(palette.muted)),
+        Span::styled("[e]", Style::default().fg(palette.yellow)),
+        Span::styled("ERG  ", Style::default().fg(palette.muted)),
+        Span::styled("[Space]", Style::default().fg(palette.yellow)),
+        Span::styled("pause  ", Style::default().fg(palette.muted)),
+        Span::styled("[Q]", Style::default().fg(palette.red)),
+        Span::styled("finish", Style::default().fg(palette.muted)),
     ]);
     frame.render_widget(
         Paragraph::new(hint_line).alignment(Alignment::Center),
@@ -1319,11 +1407,11 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         .areas(area);
         let banner = Line::from(Span::styled(
             format!("⚠ {e}"),
-            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            Style::default().fg(palette.red).add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center);
         frame.render_widget(
-            Paragraph::new(banner).bg(Color::Red).fg(Color::White),
+            Paragraph::new(banner).bg(palette.red).fg(palette.text),
             banner_area,
         );
     }
@@ -1336,13 +1424,13 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
             Line::from(Span::styled(
                 "  PAUSED  ",
                 Style::default()
-                    .fg(Color::Yellow)
+                    .fg(palette.yellow)
                     .add_modifier(Modifier::BOLD),
             ))
             .alignment(Alignment::Center),
             Line::from(Span::styled(
                 "Space: resume  •  Q: finish ride",
-                Style::default().fg(Color::Gray),
+                Style::default().fg(palette.muted),
             ))
             .alignment(Alignment::Center),
         ])
@@ -1350,7 +1438,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(Color::Yellow)),
+                .border_style(Style::default().fg(palette.yellow)),
         )
         .alignment(Alignment::Center);
         frame.render_widget(banner, banner_area);
@@ -1359,9 +1447,10 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
 
 /// Draws the Database screen, showing the list of workouts or sessions.
 fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
-    let gray = Style::default().fg(Color::Gray);
-    let dark_gray = Style::default().fg(Color::DarkGray);
-    let white = Style::default().fg(Color::White);
+    let palette = Palette::default();
+    let muted = palette.muted;
+    let accent = palette.accent;
+    let text = palette.text;
 
     let [sidebar_area, list_area] =
         Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)]).areas(area);
@@ -1379,12 +1468,12 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
     let sidebar_lines = vec![
         Line::from(Span::styled(
             " Database ",
-            white.add_modifier(Modifier::BOLD),
+            Style::default().fg(text).add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from(vec![
-            Span::styled("Active: ", gray),
-            Span::styled(tab_label, Style::default().fg(Color::Cyan)),
+            Span::styled("Active: ", Style::default().fg(muted)),
+            Span::styled(tab_label, Style::default().fg(accent)),
         ]),
         Line::from(format!(
             "Row {} / {}",
@@ -1392,22 +1481,22 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
             total
         )),
         Line::from(""),
-        Line::from(Span::styled("Keys", white.add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled("Keys", Style::default().fg(text).add_modifier(Modifier::BOLD))),
         Line::from(vec![
-            Span::styled("[Up/Down]", Style::default().fg(Color::Yellow)),
-            Span::styled(" move row", gray),
+            Span::styled("[Up/Down]", Style::default().fg(palette.yellow)),
+            Span::styled(" move row", Style::default().fg(muted)),
         ]),
         Line::from(vec![
-            Span::styled("[Left/Right]", Style::default().fg(Color::Yellow)),
-            Span::styled(" switch list", gray),
+            Span::styled("[Left/Right]", Style::default().fg(palette.yellow)),
+            Span::styled(" switch list", Style::default().fg(muted)),
         ]),
         Line::from(vec![
-            Span::styled("[Enter]", Style::default().fg(Color::Yellow)),
-            Span::styled(" start workout", gray),
+            Span::styled("[Enter]", Style::default().fg(palette.yellow)),
+            Span::styled(" start workout", Style::default().fg(muted)),
         ]),
         Line::from(vec![
-            Span::styled("[d]", Style::default().fg(Color::Yellow)),
-            Span::styled(" main menu", gray),
+            Span::styled("[d]", Style::default().fg(palette.yellow)),
+            Span::styled(" main menu", Style::default().fg(muted)),
         ]),
     ];
     frame.render_widget(
@@ -1415,7 +1504,7 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
             Block::new()
                 .borders(Borders::ALL)
                 .title(" Info ")
-                .fg(Color::DarkGray),
+                .fg(muted),
         ),
         sidebar_area,
     );
@@ -1453,22 +1542,22 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
                             marker,
                             if is_sel {
                                 Style::default()
-                                    .fg(Color::Cyan)
+                                    .fg(accent)
                                     .add_modifier(Modifier::BOLD)
                             } else {
-                                gray
+                                Style::default().fg(muted)
                             },
                         ),
                         Span::styled(
                             name.clone(),
                             if is_sel {
-                                white.add_modifier(Modifier::BOLD)
+                                Style::default().fg(text).add_modifier(Modifier::BOLD)
                             } else {
-                                gray
+                                Style::default().fg(muted)
                             },
                         ),
-                        Span::styled("   ", dark_gray),
-                        Span::styled(subtitle, if is_sel { white } else { dark_gray }),
+                        Span::styled("   ", Style::default().fg(muted)),
+                        Span::styled(subtitle, if is_sel { Style::default().fg(text) } else { Style::default().fg(muted) }),
                     ])
                 })
                 .collect();
@@ -1480,7 +1569,7 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
             let header = Line::from(vec![Span::styled(
                 "  Date                        Dist   AvgP   MaxP",
                 Style::default()
-                    .fg(Color::Cyan)
+                    .fg(accent)
                     .add_modifier(Modifier::BOLD),
             )]);
             let mut rows = vec![header];
@@ -1491,26 +1580,26 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
                         if is_sel { "▶ " } else { "  " },
                         if is_sel {
                             Style::default()
-                                .fg(Color::Cyan)
+                                .fg(accent)
                                 .add_modifier(Modifier::BOLD)
                         } else {
-                            gray
+                            Style::default().fg(muted)
                         },
                     ),
-                    Span::styled(
-                        format!(
-                            "{:>24} {:>7.1} {:>6} {:>6}",
-                            s.recorded_at, s.total_distance, s.avg_power, s.max_power
+                        Span::styled(
+                            format!(
+                                "{:>24} {:>7.1} {:>6} {:>6}",
+                                s.recorded_at, s.total_distance, s.avg_power, s.max_power
+                            ),
+                            if is_sel { Style::default().fg(text) } else { Style::default().fg(muted) },
                         ),
-                        if is_sel { white } else { gray },
-                    ),
                 ]);
                 rows.push(line);
             }
             if rows.len() == 1 {
                 rows.push(Line::from(Span::styled(
                     "  No sessions recorded yet.",
-                    dark_gray,
+                    Style::default().fg(muted),
                 )));
             }
             (" Session History ", rows)
@@ -1522,7 +1611,7 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
             Block::new()
                 .borders(Borders::ALL)
                 .title(title)
-                .fg(Color::White),
+                .fg(text),
         ),
         list_area,
     );
@@ -1531,6 +1620,15 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
 /// Draws the Settings screen, allowing the user to configure application settings.
 fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     use crate::nav::Focus;
+    let palette = Palette::default();
+    let accent = palette.accent;
+    let muted = palette.muted;
+    let base = palette.base;
+    let secondary = palette.secondary;
+    let subtext = palette.subtext;
+    let text = palette.text;
+    let green = palette.green;
+    let red = palette.red;
     let selected = app.selections().settings();
     let focus = app.settings.focus;
 
@@ -1538,8 +1636,8 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     let [sidebar_area, controls_area] =
         Layout::horizontal([Constraint::Percentage(25), Constraint::Percentage(75)]).areas(area);
 
-    // Focus-based border highlighting: the focused pane gets a Cyan border,
-    // the unfocused pane a DarkGray border. An explicit "● FOCUS" marker in
+    // Focus-based border highlighting: the focused pane gets an Accent border,
+    // the unfocused pane a Muted border. An explicit "● FOCUS" marker in
     // the title makes the active pane obvious even without color.
     let sidebar_focused = focus == Focus::Sidebar;
     let content_focused = focus == Focus::Content;
@@ -1557,9 +1655,9 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         .title(nav_title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(if sidebar_focused {
-            Color::Cyan
+            accent
         } else {
-            Color::DarkGray
+            muted
         }));
 
     // Structural Frame 2: Right Active Content Container
@@ -1567,9 +1665,9 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         .title(cfg_title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(if content_focused {
-            Color::Cyan
+            accent
         } else {
-            Color::DarkGray
+            muted
         }));
 
     // Render the outer structural borders
@@ -1583,8 +1681,20 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     });
 
     // Slice the inner sidebar area vertically for text item groups
-    let [bluetooth, system, user, strava, _etc] = Layout::vertical([
-        Constraint::Length(3), // Extra vertical height gives visual breathing room
+    let [
+        _,
+        appearance,
+        preferences,
+        bluetooth,
+        system,
+        user,
+        strava,
+        _etc,
+    ] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(3),
+        Constraint::Length(3),
+        Constraint::Length(3),
         Constraint::Length(3),
         Constraint::Length(3),
         Constraint::Length(3),
@@ -1593,65 +1703,78 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     .areas(inner_sidebar);
 
     // 5. Dynamic Style Helper: focus-aware highlighting.
-    // When the sidebar is focused, the selected row gets Cyan bg/Bold.
+    // When the sidebar is focused, the selected row gets Accent bg/Bold.
     // When focus is on the content pane, the selected sidebar row is
-    // muted (Yellow) so the user sees where Up/Down will act.
+    // muted (Secondary) so the user sees where Up/Down will act.
     let get_item_style = |selection: SettingsSelection| {
         if *selected == selection {
             if sidebar_focused {
                 Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
+                    .fg(base)
+                    .bg(accent)
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
+                    .fg(base)
+                    .bg(secondary)
                     .add_modifier(Modifier::BOLD)
             }
         } else {
-            Style::default().fg(Color::Gray).add_modifier(Modifier::DIM)
+            Style::default().fg(subtext).add_modifier(Modifier::DIM)
         }
     };
 
-    // Construct borderless list menu options utilizing modern text prefix icons
-    let bttxt = Paragraph::new(Line::from(vec![Span::styled(
-        if *selected == SettingsSelection::Bluetooth {
-            " -> Bluetooth <- "
+    fn display_name(s: String, selected: bool) -> String {
+        if selected {
+            format!(" -> {s} <- ")
         } else {
-            "    Bluetooth    "
-        },
+            format!("    {s}    ")
+        }
+    }
+
+    // Construct borderless list menu options utilizing modern text prefix icons
+    let appeartxt = Paragraph::new(Line::from(vec![Span::styled(
+        display_name(
+            "Appearance".to_string(),
+            *selected == SettingsSelection::Appearance,
+        ),
+        get_item_style(SettingsSelection::Appearance),
+    )]));
+
+    let preftxt = Paragraph::new(Line::from(vec![Span::styled(
+        display_name(
+            "Preferences".to_string(),
+            *selected == SettingsSelection::Preferences,
+        ),
+        get_item_style(SettingsSelection::Preferences),
+    )]));
+
+    let bttxt = Paragraph::new(Line::from(vec![Span::styled(
+        display_name(
+            "Bluetooth".to_string(),
+            *selected == SettingsSelection::Bluetooth,
+        ),
         get_item_style(SettingsSelection::Bluetooth),
     )]));
 
     let systemtxt = Paragraph::new(Line::from(vec![Span::styled(
-        if *selected == SettingsSelection::System {
-            " -> System <- "
-        } else {
-            "    System    "
-        },
+        display_name("System".to_string(), *selected == SettingsSelection::System),
         get_item_style(SettingsSelection::System),
     )]));
 
     let usertxt = Paragraph::new(Line::from(vec![Span::styled(
-        if *selected == SettingsSelection::User {
-            " -> User <- "
-        } else {
-            "    User    "
-        },
+        display_name("User".to_string(), *selected == SettingsSelection::User),
         get_item_style(SettingsSelection::User),
     )]));
 
     let stravatxt = Paragraph::new(Line::from(vec![Span::styled(
-        if *selected == SettingsSelection::Strava {
-            " -> Strava <- "
-        } else {
-            "    Strava    "
-        },
+        display_name("Strava".to_string(), *selected == SettingsSelection::Strava),
         get_item_style(SettingsSelection::Strava),
     )]));
 
     // Render menu items directly onto the canvas frame
+    frame.render_widget(appeartxt, appearance);
+    frame.render_widget(preftxt, preferences);
     frame.render_widget(bttxt, bluetooth);
     frame.render_widget(systemtxt, system);
     frame.render_widget(usertxt, user);
@@ -1664,13 +1787,15 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     });
 
     let content = match selected {
+        SettingsSelection::Appearance => Paragraph::new(vec![Line::from(" ")]),
+        SettingsSelection::Preferences => Paragraph::new(vec![Line::from(" ")]),
         SettingsSelection::Bluetooth => {
             let (name, state) = app.connection();
             let state_label = state.label().to_string();
             let state_color = match &state {
-                BleUiState::Connected => Color::Green,
-                BleUiState::Error(_) => Color::Red,
-                _ => Color::DarkGray,
+                BleUiState::Connected => green,
+                BleUiState::Error(_) => red,
+                _ => muted,
             };
             let detail = match &state {
                 BleUiState::Error(e) => e.to_string(),
@@ -1680,16 +1805,16 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 Line::from(Span::styled(
                     "Bluetooth Devices",
                     Style::default()
-                        .fg(Color::Cyan)
+                        .fg(accent)
                         .add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled("-----------------", Color::DarkGray)),
+                Line::from(Span::styled("-----------------", Style::default().fg(muted))),
                 Line::from(vec![
-                    Span::styled("Trainer: ", Style::default().fg(Color::DarkGray)),
-                    Span::styled(name, Style::default().fg(Color::White)),
+                    Span::styled("Trainer: ", Style::default().fg(muted)),
+                    Span::styled(name, Style::default().fg(text)),
                 ]),
                 Line::from(vec![
-                    Span::styled("Status:  ", Style::default().fg(Color::DarkGray)),
+                    Span::styled("Status:  ", Style::default().fg(muted)),
                     Span::styled(state_label, Style::default().fg(state_color)),
                 ]),
             ];
@@ -1697,35 +1822,35 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             // live it is the authoritative heart-rate source.
             if app.strap_connected() {
                 lines.push(Line::from(vec![
-                    Span::styled("Strap:   ", Style::default().fg(Color::DarkGray)),
-                    Span::styled(app.strap_name.clone(), Style::default().fg(Color::White)),
+                    Span::styled("Strap:   ", Style::default().fg(muted)),
+                    Span::styled(app.strap_name.clone(), Style::default().fg(text)),
                     Span::styled(
                         "  [CONNECTED]",
                         Style::default()
-                            .fg(Color::Green)
+                            .fg(green)
                             .add_modifier(Modifier::BOLD),
                     ),
                 ]));
             } else {
                 lines.push(Line::from(vec![
-                    Span::styled("Strap:   ", Style::default().fg(Color::DarkGray)),
+                    Span::styled("Strap:   ", Style::default().fg(muted)),
                     Span::styled(
                         "none — HR comes from the trainer",
-                        Style::default().fg(Color::Gray),
+                        Style::default().fg(subtext),
                     ),
                 ]));
             }
             if !detail.is_empty() {
-                lines.push(Line::from(Span::styled(detail, Color::Red)));
+                lines.push(Line::from(Span::styled(detail, red)));
             }
             lines.push(Line::from(""));
             lines.push(Line::from(vec![
-                Span::styled("Enter ", Style::default().fg(Color::Yellow)),
-                Span::styled("to re-scan for a trainer", Color::DarkGray),
+                Span::styled("Enter ", Style::default().fg(secondary)),
+                Span::styled("to re-scan for a trainer", Style::default().fg(muted)),
             ]));
             lines.push(Line::from(Span::styled(
                 "Any BLE smart trainer pairs over the open Fitness Machine Service; an HR strap can pair as a second device.",
-                Color::DarkGray,
+                Style::default().fg(muted),
             )));
             lines.push(Line::from(""));
             let focus_hint = if content_focused {
@@ -1736,7 +1861,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             lines.push(Line::from(Span::styled(
                 focus_hint,
                 Style::default()
-                    .fg(Color::DarkGray)
+                    .fg(muted)
                     .add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
@@ -1757,18 +1882,18 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 Line::from(Span::styled(
                     "System Information",
                     Style::default()
-                        .fg(Color::Cyan)
+                        .fg(accent)
                         .add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled("------------------", Color::DarkGray)),
+                Line::from(Span::styled("------------------", Style::default().fg(muted))),
                 Line::from(format!("Version: {}", app.version())),
                 Line::from(""),
-                Line::from(Span::styled(strava_note, Color::DarkGray)),
+                Line::from(Span::styled(strava_note, Style::default().fg(muted))),
                 Line::from(""),
                 Line::from(Span::styled(
                     sys_hint,
                     Style::default()
-                        .fg(Color::DarkGray)
+                        .fg(muted)
                         .add_modifier(Modifier::DIM),
                 )),
             ])
@@ -1791,21 +1916,21 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                     if active && focused {
                         if st.editing {
                             Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::Cyan)
+                                .fg(base)
+                                .bg(accent)
                                 .add_modifier(Modifier::BOLD)
                         } else {
                             Style::default()
-                                .fg(Color::Cyan)
+                                .fg(accent)
                                 .add_modifier(Modifier::BOLD)
                         }
                     } else if active {
                         // Active field but content pane not focused — muted.
                         Style::default()
-                            .fg(Color::Yellow)
+                            .fg(secondary)
                             .add_modifier(Modifier::BOLD)
                     } else {
-                        Style::default().fg(Color::Gray)
+                        Style::default().fg(subtext)
                     },
                 )])
             };
@@ -1814,7 +1939,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 Line::from("--------------"),
                 Line::from(Span::styled(
                     "Edit rider profile. Changes apply live.",
-                    Style::default().fg(Color::DarkGray),
+                    Style::default().fg(muted),
                 )),
                 Line::from(""),
             ];
@@ -1854,13 +1979,13 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             };
             lines.push(Line::from(Span::styled(
                 hint,
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(muted),
             )));
             // Persistent global focus hint at the bottom of the User panel.
             lines.push(Line::from(Span::styled(
                 "Tab toggles focus — highlighted pane receives arrow keys",
                 Style::default()
-                    .fg(Color::DarkGray)
+                    .fg(muted)
                     .add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
@@ -1868,11 +1993,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         SettingsSelection::Strava => {
             let connected = app.strava_connected;
             let queue = crate::strava::load_queue();
-            let status_color = if connected {
-                Color::Green
-            } else {
-                Color::Yellow
-            };
+            let status_color = if connected { green } else { secondary };
             let status_label = if connected {
                 "CONNECTED"
             } else {
@@ -1882,12 +2003,12 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 Line::from(Span::styled(
                     "Strava Auto-Upload",
                     Style::default()
-                        .fg(Color::Cyan)
+                        .fg(accent)
                         .add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled("------------------", Color::DarkGray)),
+                Line::from(Span::styled("------------------", Style::default().fg(muted))),
                 Line::from(vec![
-                    Span::styled("Status: ", Style::default().fg(Color::DarkGray)),
+                    Span::styled("Status: ", Style::default().fg(muted)),
                     Span::styled(
                         status_label,
                         Style::default()
@@ -1898,32 +2019,32 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             ];
             if connected {
                 lines.push(Line::from(vec![
-                    Span::styled("Token:  ", Style::default().fg(Color::DarkGray)),
-                    Span::styled("stored at data/user/strava.json", Color::Gray),
+                    Span::styled("Token:  ", Style::default().fg(muted)),
+                    Span::styled("stored at data/user/strava.json", Style::default().fg(subtext)),
                 ]));
                 lines.push(Line::from(vec![
-                    Span::styled("Queue:  ", Style::default().fg(Color::DarkGray)),
+                    Span::styled("Queue:  ", Style::default().fg(muted)),
                     Span::styled(
                         format!("{} pending", queue.len()),
-                        Style::default().fg(Color::White),
+                        Style::default().fg(text),
                     ),
                 ]));
                 lines.push(Line::from(""));
                 lines.push(Line::from(vec![
-                    Span::styled("Enter ", Style::default().fg(Color::Yellow)),
-                    Span::styled("to disconnect", Color::DarkGray),
+                    Span::styled("Enter ", Style::default().fg(secondary)),
+                    Span::styled("to disconnect", Style::default().fg(muted)),
                 ]));
             } else {
                 lines.push(Line::from(Span::styled(
                     "No token — rides will be queued and uploaded later.",
-                    Color::Gray,
+                    Style::default().fg(subtext),
                 )));
                 if !queue.is_empty() {
                     lines.push(Line::from(vec![
-                        Span::styled("Queue:  ", Style::default().fg(Color::DarkGray)),
+                        Span::styled("Queue:  ", Style::default().fg(muted)),
                         Span::styled(
                             format!("{} pending", queue.len()),
-                            Style::default().fg(Color::Yellow),
+                            Style::default().fg(secondary),
                         ),
                     ]));
                 }
@@ -1931,42 +2052,42 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 lines.push(Line::from(Span::styled(
                     "To connect:",
                     Style::default()
-                        .fg(Color::White)
+                        .fg(text)
                         .add_modifier(Modifier::BOLD),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  1. Create a Strava API app at strava.com/settings/api",
-                    Color::Gray,
+                    Style::default().fg(subtext),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  2. Set STRAVA_CLIENT_ID + STRAVA_CLIENT_SECRET env vars",
-                    Color::Gray,
+                    Style::default().fg(subtext),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  3. Run: cargo run --bin strava-auth  (or use the helper)",
-                    Color::Gray,
+                    Style::default().fg(subtext),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  4. Paste the code — token saved to strava.json",
-                    Color::Gray,
+                    Style::default().fg(subtext),
                 )));
                 lines.push(Line::from(""));
                 lines.push(Line::from(vec![
-                    Span::styled("c ", Style::default().fg(Color::Yellow)),
-                    Span::styled("to refresh status after auth", Color::DarkGray),
+                    Span::styled("c ", Style::default().fg(secondary)),
+                    Span::styled("to refresh status after auth", Style::default().fg(muted)),
                 ]));
             }
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 "On Save, FIT uploads automatically; offline goes to queue and retries next boot.",
-                Color::DarkGray,
+                Style::default().fg(muted),
             )));
             if let Some(msg) = &app.strava_status {
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
                     msg.clone(),
-                    Style::default().fg(Color::Cyan),
-                )));
+                Style::default().fg(accent),
+            )));
             }
             lines.push(Line::from(""));
             let strava_hint = if content_focused {
@@ -1977,7 +2098,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             lines.push(Line::from(Span::styled(
                 strava_hint,
                 Style::default()
-                    .fg(Color::DarkGray)
+                    .fg(muted)
                     .add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
@@ -1989,10 +2110,11 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
 
 /// Draws the session detail screen, showing the power replay chart and session summary.
 fn session_detail_draw(frame: &mut Frame, main_area: Rect, app: &App) {
-    let dark_gray = Style::default().fg(Color::DarkGray);
-    let white = Style::default().fg(Color::White);
-    let cyan = Style::default().fg(Color::Cyan);
-    let yellow = Style::default().fg(Color::Yellow);
+    let palette = Palette::default();
+    let muted = palette.muted;
+    let text = palette.text;
+    let accent = palette.accent;
+    let secondary = palette.secondary;
 
     let Some(detail) = app.session_detail.as_ref() else {
         frame.render_widget(
@@ -2009,17 +2131,17 @@ fn session_detail_draw(frame: &mut Frame, main_area: Rect, app: &App) {
 
     let row = |label: &str, value: String| {
         Line::from(vec![
-            Span::styled(format!("{label:<16}"), dark_gray),
-            Span::styled(value, white),
+            Span::styled(format!("{label:<16}"), Style::default().fg(muted)),
+            Span::styled(value, Style::default().fg(text)),
         ])
     };
 
     let summary = Paragraph::new(vec![
         Line::from(vec![
-            Span::styled(" Session ", cyan.add_modifier(Modifier::BOLD)),
-            Span::styled(s.recorded_at.clone(), dark_gray),
+            Span::styled(" Session ", Style::default().fg(accent).add_modifier(Modifier::BOLD)),
+            Span::styled(s.recorded_at.clone(), Style::default().fg(muted)),
         ]),
-        Line::from(Span::styled(format!("  {}", s.filename), dark_gray)),
+        Line::from(Span::styled(format!("  {}", s.filename), Style::default().fg(muted))),
         Line::from(""),
         row("Distance", format!("{:.2} km", s.total_distance)),
         row("Calories", format!("{:.0} kcal", s.total_calories)),
@@ -2029,8 +2151,8 @@ fn session_detail_draw(frame: &mut Frame, main_area: Rect, app: &App) {
         row("Max HR", format!("{} bpm", s.max_heart_rate)),
         Line::from(""),
         Line::from(vec![
-            Span::styled("[Esc]", yellow),
-            Span::styled(" back to sessions", dark_gray),
+            Span::styled("[Esc]", Style::default().fg(secondary)),
+            Span::styled(" back to sessions", Style::default().fg(muted)),
         ]),
     ])
     .block(Block::default().borders(Borders::ALL).title(" Summary "));
@@ -2055,18 +2177,20 @@ fn session_detail_draw(frame: &mut Frame, main_area: Rect, app: &App) {
         return;
     }
     let max_y = (points.iter().map(|(_, y)| *y).fold(0.0, f64::max) * 1.2).max(100.0);
-    let chart = line_chart(&points, Color::Cyan, max_y).block(chart_block);
+    let chart = line_chart(&points, accent, &palette, max_y).block(chart_block);
     frame.render_widget(chart, chart_area);
 }
 
 /// Draws the Stats screen, showing aggregate statistics for all rides.
 fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
     let _selected = app.selections().stats();
-    let dark_gray = Style::default().fg(Color::DarkGray);
-    let white = Style::default().fg(Color::White);
-    let gray = Style::default().fg(Color::Gray);
-    let yellow = Style::default().fg(Color::Yellow);
-    let cyan = Style::default().fg(Color::Cyan);
+    let palette = Palette::default();
+    let muted = palette.muted;
+    let text = palette.text;
+    let subtext = palette.subtext;
+    let accent = palette.accent;
+    let secondary = palette.secondary;
+    let green = palette.green;
 
     let summary: &crate::data::StatsSummary = &app.stats.summary;
 
@@ -2086,17 +2210,17 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
         .max(1.0);
     let bar_w = bar_area.width.max(1) as usize;
     let mut bar_lines = vec![Line::from(vec![
-        Span::styled(" Training Stress Score ", cyan.add_modifier(Modifier::BOLD)),
-        Span::styled("(last 8 weeks)", dark_gray),
+        Span::styled(" Training Stress Score ", Style::default().fg(accent).add_modifier(Modifier::BOLD)),
+        Span::styled("(last 8 weeks)", Style::default().fg(muted)),
     ])];
 
     for w in &summary.weeks {
         let width = ((w.tss / max_tss) * (bar_w as f64 - 10.0)).round().max(1.0) as usize;
         let bar: String = "█".repeat(width.min(bar_w.saturating_sub(10).max(1)));
         bar_lines.push(Line::from(vec![
-            Span::styled(format!("{:<6} ", w.label), gray),
-            Span::styled(bar, Style::default().fg(Color::Green)),
-            Span::styled(format!(" {:>4.0}", w.tss), dark_gray),
+            Span::styled(format!("{:<6} ", w.label), Style::default().fg(subtext)),
+            Span::styled(bar, Style::default().fg(green)),
+            Span::styled(format!(" {:>4.0}", w.tss), Style::default().fg(muted)),
         ]));
     }
 
@@ -2105,7 +2229,7 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
             Block::default()
                 .borders(Borders::ALL)
                 .title(" TSS ")
-                .fg(Color::DarkGray),
+                .fg(muted),
         ),
         bar_area,
     );
@@ -2113,17 +2237,17 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
     // --- Power curve: best 1m / 5m / 20m average ---
     let pr_span = |v: u16| {
         if v > 0 {
-            Span::styled(format!("{v:>6} W"), Color::Cyan)
+            Span::styled(format!("{v:>6} W"), Style::default().fg(accent))
         } else {
-            Span::styled(format!("{v:>6} W"), Color::DarkGray)
+            Span::styled(format!("{v:>6} W"), Style::default().fg(muted))
         }
     };
     let pr_line = Line::from(vec![
-        Span::styled("Best 1m  ", dark_gray),
+        Span::styled("Best 1m  ", Style::default().fg(muted)),
         pr_span(summary.best_1m),
-        Span::styled("   Best 5m  ", dark_gray),
+        Span::styled("   Best 5m  ", Style::default().fg(muted)),
         pr_span(summary.best_5m),
-        Span::styled("   Best 20m ", dark_gray),
+        Span::styled("   Best 20m ", Style::default().fg(muted)),
         pr_span(summary.best_20m),
     ]);
     frame.render_widget(
@@ -2131,14 +2255,14 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
             Line::from(Span::styled(
                 " Power Curve (PR) ",
                 Style::default()
-                    .fg(Color::Cyan)
+                    .fg(accent)
                     .add_modifier(Modifier::BOLD),
             )),
             pr_line,
             Line::from(""),
             Line::from(vec![
-                Span::styled("[d]", yellow),
-                Span::styled(" main menu", gray),
+                Span::styled("[d]", Style::default().fg(secondary)),
+                Span::styled(" main menu", Style::default().fg(subtext)),
             ]),
         ])
         .block(Block::default().borders(Borders::ALL).title(" Stats ")),
@@ -2148,21 +2272,21 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
     // --- Volume: total km + hours ---
     let vol_lines = vec![
         Line::from(vec![
-            Span::styled(" Total time  ", dark_gray),
-            Span::styled(format!("{:>6.2} h", summary.total_hours), white),
+            Span::styled(" Total time  ", Style::default().fg(muted)),
+            Span::styled(format!("{:>6.2} h", summary.total_hours), Style::default().fg(text)),
         ]),
         Line::from(vec![
-            Span::styled(" Total dist  ", dark_gray),
-            Span::styled(format!("{:>6.2} km", summary.total_km), white),
+            Span::styled(" Total dist  ", Style::default().fg(muted)),
+            Span::styled(format!("{:>6.2} km", summary.total_km), Style::default().fg(text)),
         ]),
         Line::from(vec![
-            Span::styled(" Volume      ", dark_gray),
+            Span::styled(" Volume      ", Style::default().fg(muted)),
             Span::styled(
                 format!(
                     "{:.2} km/h",
                     summary.total_km / summary.total_hours.max(0.001)
                 ),
-                white,
+                Style::default().fg(text),
             ),
         ]),
     ];
@@ -2171,7 +2295,7 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
             Block::default()
                 .borders(Borders::ALL)
                 .title(" Volume ")
-                .fg(Color::DarkGray),
+                .fg(muted),
         ),
         vol_area,
     );
@@ -2200,6 +2324,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let full = frame.area();
     // Update banner (Phase 14): silent notice, dismissible with Esc/u.
     if let Some(notice) = &app.update_notice {
+        let palette = Palette::default();
         let banner_area = Rect {
             x: full.x,
             y: full.y,
@@ -2210,13 +2335,13 @@ pub fn draw(frame: &mut Frame, app: &App) {
             Span::styled(
                 " \u{25B2} ",
                 Style::default()
-                    .fg(Color::Yellow)
+                    .fg(palette.secondary)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(notice.clone(), Style::default().fg(Color::Yellow)),
-            Span::styled("  [Esc/u dismiss]", Style::default().fg(Color::DarkGray)),
+            Span::styled(notice.clone(), Style::default().fg(palette.secondary)),
+            Span::styled("  [Esc/u dismiss]", Style::default().fg(palette.muted)),
         ]))
-        .style(Style::default().bg(Color::Black))
+        .style(Style::default().bg(palette.base))
         .alignment(Alignment::Center);
         frame.render_widget(banner, banner_area);
     }

@@ -1,5 +1,5 @@
 /*
-* Boot.rs is responsible for initializing the terminal and TUI state.
+* Terminal Init and TUI state.
 * Async-aware version with tokio integration.
 * Copyright (C) 2026 Simon Stordal Amundgård
 *
