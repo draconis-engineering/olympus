@@ -512,6 +512,9 @@ async fn find_sensors() -> Result<(Option<Peripheral>, Option<Peripheral>), Stri
         trainer = None;
     }
 
+    // Brief pause so the trainer connection stabilizes before we try the strap.
+    time::sleep(Duration::from_secs(2)).await;
+
     // Connect to strap second. Windows BLE may drop an existing connection
     // when a second peripheral connects, so verify the trainer is still alive
     // afterward. If the strap killed the trainer, drop the strap — the trainer
@@ -519,8 +522,11 @@ async fn find_sensors() -> Result<(Option<Peripheral>, Option<Peripheral>), Stri
     if let Some(s) = strap.clone() {
         match s.connect().await {
             Ok(()) => {
+                // Brief pause, then verify trainer is still alive.
+                time::sleep(Duration::from_secs(1)).await;
                 if let Some(t) = trainer.as_ref() && t.properties().await.is_err() {
                     log::warn!("trainer disconnected after strap connect, dropping strap");
+                    let _ = s.disconnect().await;
                     strap = None;
                 }
             }
