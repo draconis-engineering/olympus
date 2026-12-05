@@ -181,7 +181,7 @@ async fn main() -> io::Result<()> {
         cmd_tx,
         mut state_rx,
         ..
-    } = ble::start_driver();
+    } = ble::start_driver(app.settings.wheel_circumference_m);
 
     // If a workout is active, slap its first target on the trainer immediately.
     if let Some(target) = app

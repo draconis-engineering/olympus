@@ -350,6 +350,8 @@ pub struct SettingsState {
     pub focus: crate::nav::Focus,
     /// Selected color theme, persisted to `data/user/settings.json`.
     pub palette_name: crate::color::PaletteName,
+    /// Wheel circumference in metres for speed/distance calc from wheel revs.
+    pub wheel_circumference_m: f32,
 }
 impl Default for SettingsState {
     fn default() -> Self {
@@ -360,6 +362,7 @@ impl Default for SettingsState {
             dirty: false,
             focus: crate::nav::Focus::default(),
             palette_name: crate::color::PaletteName::default(),
+            wheel_circumference_m: 2.096,
         }
     }
 }
@@ -519,6 +522,7 @@ impl App {
             database: DatabaseState::default(),
             settings: SettingsState {
                 palette_name: settings_data.palette,
+                wheel_circumference_m: settings_data.wheel_circumference_m,
                 ..SettingsState::default()
             },
             confirm_quit: false,
@@ -1201,7 +1205,7 @@ impl App {
                 },
                 // Non-User panels: content is read-only, Enter still triggers action.
                     _ => match key_code {
-                        KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Esc => {
+                        KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc => {
                             self.settings.focus = Focus::Sidebar;
                             Action::Continue
                         }
@@ -1210,6 +1214,7 @@ impl App {
                             self.settings.palette_name = self.settings.palette_name.prev();
                             let _ = crate::data::save_settings(&crate::data::Settings {
                                 palette: self.settings.palette_name,
+                                wheel_circumference_m: self.settings.wheel_circumference_m,
                             });
                             Action::Continue
                         }
@@ -1217,12 +1222,32 @@ impl App {
                             self.settings.palette_name = self.settings.palette_name.next();
                             let _ = crate::data::save_settings(&crate::data::Settings {
                                 palette: self.settings.palette_name,
+                                wheel_circumference_m: self.settings.wheel_circumference_m,
                             });
                             Action::Continue
                         }
                         KeyCode::Enter if panel == SettingsSelection::Appearance => {
                             let _ = crate::data::save_settings(&crate::data::Settings {
                                 palette: self.settings.palette_name,
+                                wheel_circumference_m: self.settings.wheel_circumference_m,
+                            });
+                            Action::Continue
+                        }
+                        KeyCode::Left if panel == SettingsSelection::Appearance => {
+                            self.settings.wheel_circumference_m =
+                                (self.settings.wheel_circumference_m - 0.05).max(1.0);
+                            let _ = crate::data::save_settings(&crate::data::Settings {
+                                palette: self.settings.palette_name,
+                                wheel_circumference_m: self.settings.wheel_circumference_m,
+                            });
+                            Action::Continue
+                        }
+                        KeyCode::Right if panel == SettingsSelection::Appearance => {
+                            self.settings.wheel_circumference_m =
+                                (self.settings.wheel_circumference_m + 0.05).min(3.0);
+                            let _ = crate::data::save_settings(&crate::data::Settings {
+                                palette: self.settings.palette_name,
+                                wheel_circumference_m: self.settings.wheel_circumference_m,
                             });
                             Action::Continue
                         }

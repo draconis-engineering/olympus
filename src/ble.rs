@@ -100,9 +100,6 @@ impl CrankTracker {
     }
 }
 
-/// Default wheel circumference in metres (700c × 23mm road tyre).
-const WHEEL_CIRCUMFERENCE_M: f32 = 2.096;
-
 /// Cumulative wheel revolution count and last wheel event time, used to
 /// derive speed in km/h:
 ///     km/h = circumference_m × Δrevs × 1024.0 × 3.6 / Δevent_time
@@ -110,14 +107,16 @@ struct WheelTracker {
     revs: AtomicU32,
     event_time: AtomicU16,
     initialized: AtomicBool,
+    circumference_m: f32,
 }
 
 impl WheelTracker {
-    fn new() -> Self {
+    fn new(circumference_m: f32) -> Self {
         Self {
             revs: AtomicU32::new(0),
             event_time: AtomicU16::new(0),
             initialized: AtomicBool::new(false),
+            circumference_m,
         }
     }
 
@@ -141,7 +140,7 @@ impl WheelTracker {
             return None;
         }
         // dt is in 1/1024 s units; km/h = circumference × drevs × 1024 × 3.6 / dt
-        let kmh = drevs as f32 * WHEEL_CIRCUMFERENCE_M * 1024.0 * 3.6 / dt as f32;
+        let kmh = drevs as f32 * self.circumference_m * 1024.0 * 3.6 / dt as f32;
         Some(kmh)
     }
 }
@@ -235,12 +234,12 @@ pub struct BleDriver {
 }
 
 /// Starts the BLE driver task. Returns a handle plus live channels.
-pub fn start_driver() -> BleDriver {
+pub fn start_driver(wheel_circumference_m: f32) -> BleDriver {
     let (tel_tx, tel_rx) = mpsc::channel(256);
     let (cmd_tx, cmd_rx) = mpsc::channel(32);
     let (state_tx, state_rx) = mpsc::channel(16);
 
-    let task = tokio::spawn(driver_loop(tel_tx, cmd_rx, state_tx.clone()));
+    let task = tokio::spawn(driver_loop(tel_tx, cmd_rx, state_tx.clone(), wheel_circumference_m));
 
     BleDriver {
         task,
@@ -259,6 +258,7 @@ async fn driver_loop(
     tel_tx: Sender<Telemetry>,
     mut cmd_rx: Receiver<BleCommand>,
     state_tx: Sender<BleState>,
+    wheel_circumference_m: f32,
 ) {
     let state_send = |s: BleState| {
         let _ = state_tx.try_send(s.clone());
@@ -367,7 +367,7 @@ async fn driver_loop(
 
         // Shared crank state so cadence can be derived across notifications.
         let crank = CrankTracker::new();
-        let wheel = WheelTracker::new();
+        let wheel = WheelTracker::new(wheel_circumference_m);
 
         // The last target power actually commanded to the trainer, so we only
         // ramp when the ERG target *changes* (the UI re-sends the target every
@@ -875,7 +875,7 @@ mod tests {
     #[test]
     fn trainer_hr_passes_while_strap_down_but_not_while_live() {
         let crank = CrankTracker::new();
-        let wheel = WheelTracker::new();
+        let wheel = WheelTracker::new(2.096);
         let hrm = vec![0x00, 135]; // u8 HR, 135 bpm
 
         // No strap paired: the trainer-relayed HR is forwarded.
@@ -894,7 +894,7 @@ mod tests {
         // value of every field, so power survives the HR-only sample and the
         // strap reading is never clobbered by a trainer HR.
         let crank = CrankTracker::new();
-        let wheel = WheelTracker::new();
+        let wheel = WheelTracker::new(2.096);
         let pwr = parse_notification(
             PM_UUID,
             &[0x00, 0x00, 0xC8, 0x00], // 200 W, no crank/wheel bits

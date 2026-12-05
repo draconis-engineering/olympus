@@ -1805,7 +1805,19 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             }
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
-                "  ↑/↓ change theme   Enter to apply",
+                "  Wheel circumference:",
+                Style::default().fg(text),
+            )));
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  {:.2} m", app.settings.wheel_circumference_m),
+                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled("  (↑/↓ adjust)", Style::default().fg(muted)),
+            ]));
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                "  ↑/↓ change theme or wheel   Enter to apply",
                 Style::default().fg(muted),
             )));
             Paragraph::new(lines)

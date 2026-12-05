@@ -150,9 +150,21 @@ pub fn save_profile(profile: &UserProfile) -> Result<(), String> {
 pub const SETTINGS_PATH: &str = "data/user/settings.json";
 
 /// Rider-facing application settings persisted across launches.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     pub palette: crate::color::PaletteName,
+    /// Wheel circumference in metres, used to convert wheel revolutions
+    /// to speed/distance. Default 2.096 m (700c × 23 mm).
+    pub wheel_circumference_m: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            palette: crate::color::PaletteName::default(),
+            wheel_circumference_m: 2.096,
+        }
+    }
 }
 
 /// Load rider settings from JSON, falling back to defaults when the file
