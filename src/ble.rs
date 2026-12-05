@@ -326,103 +326,103 @@ async fn driver_loop(
 
         loop {
             tokio::select! {
-                // Incoming data notifications from the trainer.
-                maybe = trainer_stream.next() => {
-                    match maybe {
-                        Some(n) => {
-                            last_telemetry = Some(Instant::now());
-                            handle_notification(&n, &tel_tx, &crank, strap_hr_active).await
-                        }
-                        None => {
-                            state_send(BleState::Idle);
-                            break;
-                        }
-                    }
-                }
-                // Incoming HR notifications from the strap.
-                maybe = strap_stream.next() => {
-                    match maybe {
-                        Some(n) => {
-                            last_telemetry = Some(Instant::now());
-                            if n.uuid == HRM_UUID && let Some(hr) = parse_hr(&n.value) {
-                                strap_hr_active = true;
-                                let _ = tel_tx
-                                    .send(Telemetry {
-                                        power: None,
-                                        cadence: None,
-                                        heart_rate: Some(hr),
-                                        speed: None,
-                                    })
-                                    .await;
+                        // Incoming data notifications from the trainer.
+                        maybe = trainer_stream.next() => {
+                            match maybe {
+                                Some(n) => {
+                                    last_telemetry = Some(Instant::now());
+                                    handle_notification(&n, &tel_tx, &crank, strap_hr_active).await
+                                }
+                                None => {
+                                    state_send(BleState::Idle);
+                                    break;
+                                }
                             }
                         }
-                        None => {
-                            // Dropped strap: forget the stale reading and let
-                            // trainer-side HR through again (fallback).
-                            strap_hr_active = false;
-                            strap_stream = futures::stream::pending().boxed();
+                        // Incoming HR notifications from the strap.
+                        maybe = strap_stream.next() => {
+                            match maybe {
+                                Some(n) => {
+                                    last_telemetry = Some(Instant::now());
+                                    if n.uuid == HRM_UUID && let Some(hr) = parse_hr(&n.value) {
+                                        strap_hr_active = true;
+                                        let _ = tel_tx
+                                            .send(Telemetry {
+                                                power: None,
+                                                cadence: None,
+                                                heart_rate: Some(hr),
+                                                speed: None,
+                                            })
+                                            .await;
+                                    }
+                                }
+                                None => {
+                                    // Dropped strap: forget the stale reading and let
+                                    // trainer-side HR through again (fallback).
+                                    strap_hr_active = false;
+                                    strap_stream = futures::stream::pending().boxed();
+                                    state_send(BleState::Connected {
+                                        trainer: trainer_name.clone(),
+                                        strap: None,
+                                    });
+                                }
+                            }
+                        }
+                        // Commands from the UI.
+                        cmd = cmd_rx.recv() => {
+                            match cmd {
+                                Some(BleCommand::SetTargetPower(w)) => {
+                                    // Without a trainer there is nothing to command.
+                                    let Some(p) = trainer_p.as_ref() else {
+                                        continue;
+                                    };
+                                    // Dedupe: if the target is unchanged, the previous
+                                    // ramp (if any) already delivered it.
+                                    if last_written == Some(w) {
+                                        continue;
+                                    }
+            match ramp_target(p, &trainer_subscriptions, last_written, w).await {
+                Ok(()) => last_written = Some(w),
+                Err(e) => {
+                    state_send(BleState::Error(format!("ERG failed: {e}")));
+                    break;
+                }
+            }
+                                }
+                                Some(BleCommand::Disconnect) | Some(BleCommand::Scan) => {
+                                    if let Some(p) = trainer_p.as_ref() {
+                                        let _ = p.disconnect().await;
+                                    }
+                                    if let Some(p) = strap_p.as_ref() {
+                                        let _ = p.disconnect().await;
+                                    }
+                                    state_send(BleState::Idle);
+                                    break;
+                                }
+                                None => break,
+                            }
+                        }
+                        // Heartbeat so we can report a healthy "connected" state
+                        // periodically with both device names. If we've gone silent for
+                        // too long the trainer has likely dropped without the stream
+                        // closing — tear down and reconnect rather than showing stale
+                        // power forever.
+                        _ = time::sleep(Duration::from_secs(5)) => {
+                            let stale = last_telemetry
+                                .map(|t| t.elapsed() > Duration::from_secs(30))
+                                .unwrap_or(false);
+                            if stale {
+                                state_send(BleState::Error(
+                                    "Trainer silent — reconnecting".into(),
+                                ));
+                                break;
+                            }
                             state_send(BleState::Connected {
                                 trainer: trainer_name.clone(),
-                                strap: None,
+                                strap: strap_name.clone(),
                             });
                         }
                     }
-                }
-                // Commands from the UI.
-                cmd = cmd_rx.recv() => {
-                    match cmd {
-                        Some(BleCommand::SetTargetPower(w)) => {
-                            // Without a trainer there is nothing to command.
-                            let Some(p) = trainer_p.as_ref() else {
-                                continue;
-                            };
-                            // Dedupe: if the target is unchanged, the previous
-                            // ramp (if any) already delivered it.
-                            if last_written == Some(w) {
-                                continue;
-                            }
-    match ramp_target(p, &trainer_subscriptions, last_written, w).await {
-        Ok(()) => last_written = Some(w),
-        Err(e) => {
-            state_send(BleState::Error(format!("ERG failed: {e}")));
-            break;
-        }
-    }
-                        }
-                        Some(BleCommand::Disconnect) | Some(BleCommand::Scan) => {
-                            if let Some(p) = trainer_p.as_ref() {
-                                let _ = p.disconnect().await;
-                            }
-                            if let Some(p) = strap_p.as_ref() {
-                                let _ = p.disconnect().await;
-                            }
-                            state_send(BleState::Idle);
-                            break;
-                        }
-                        None => break,
-                    }
-                }
-                // Heartbeat so we can report a healthy "connected" state
-                // periodically with both device names. If we've gone silent for
-                // too long the trainer has likely dropped without the stream
-                // closing — tear down and reconnect rather than showing stale
-                // power forever.
-                _ = time::sleep(Duration::from_secs(5)) => {
-                    let stale = last_telemetry
-                        .map(|t| t.elapsed() > Duration::from_secs(30))
-                        .unwrap_or(false);
-                    if stale {
-                        state_send(BleState::Error(
-                            "Trainer silent — reconnecting".into(),
-                        ));
-                        break;
-                    }
-                    state_send(BleState::Connected {
-                        trainer: trainer_name.clone(),
-                        strap: strap_name.clone(),
-                    });
-                }
-            }
         }
     }
 }
