@@ -290,10 +290,14 @@ async fn driver_loop(
             Some(p) => match p.notifications().await {
                 Ok(s) => s.boxed(),
                 Err(e) => {
-                    state_send(BleState::Error(format!(
-                        "trainer notifications unavailable: {e}"
-                    )));
-                    break;
+                    log::warn!("trainer notifications unavailable: {e}, dropping trainer");
+                    trainer_p = None;
+                    trainer_name = None;
+                    state_send(BleState::Connected {
+                        trainer: None,
+                        strap: strap_name.clone(),
+                    });
+                    futures::stream::pending().boxed()
                 }
             },
             None => futures::stream::pending().boxed(),
@@ -302,10 +306,14 @@ async fn driver_loop(
             Some(p) => match p.notifications().await {
                 Ok(s) => s.boxed(),
                 Err(e) => {
-                    state_send(BleState::Error(format!(
-                        "strap notifications unavailable: {e}"
-                    )));
-                    break;
+                    log::warn!("strap notifications unavailable: {e}, dropping strap");
+                    strap_p = None;
+                    strap_name = None;
+                    state_send(BleState::Connected {
+                        trainer: trainer_name.clone(),
+                        strap: None,
+                    });
+                    futures::stream::pending().boxed()
                 }
             },
             None => futures::stream::pending().boxed(),
@@ -334,8 +342,14 @@ async fn driver_loop(
                                     handle_notification(&n, &tel_tx, &crank, strap_hr_active).await
                                 }
                                 None => {
-                                    state_send(BleState::Idle);
-                                    break;
+                                    // Trainer stream ended: drop the trainer, keep the strap.
+                                    log::warn!("trainer stream ended, dropping trainer");
+                                    trainer_p = None;
+                                    trainer_name = None;
+                                    state_send(BleState::Connected {
+                                        trainer: None,
+                                        strap: strap_name.clone(),
+                                    });
                                 }
                             }
                         }
@@ -408,6 +422,10 @@ async fn driver_loop(
                         // closing — tear down and reconnect rather than showing stale
                         // power forever.
                         _ = time::sleep(Duration::from_secs(5)) => {
+                            // Both devices dropped: tear down and rescan.
+                            if trainer_p.is_none() && strap_p.is_none() {
+                                break;
+                            }
                             let stale = last_telemetry
                                 .map(|t| t.elapsed() > Duration::from_secs(30))
                                 .unwrap_or(false);
@@ -479,19 +497,29 @@ async fn find_sensors() -> Result<(Option<Peripheral>, Option<Peripheral>), Stri
 
     central.stop_scan().await.ok();
 
-    // A missing trainer is fine (this may be a strap-only setup); a missing
-    // strap is fine too (trainer-only — the common case). Only a trainer that
-    // fails to *connect* is an error; a dead strap just logs and is dropped.
-    if let Some(t) = trainer.as_ref() {
-        t.connect()
-            .await
-            .map_err(|e| format!("connect failed: {e}"))?;
+    // Connect to trainer first (priority device for ERG).
+    if let Some(t) = trainer.as_ref() && let Err(e) = t.connect().await {
+        log::warn!("trainer connect failed: {e}");
+        trainer = None;
     }
-    if let Some(s) = strap.clone()
-        && let Err(e) = s.connect().await
-    {
-        log::warn!("strap connect failed, dropping it: {e}");
-        strap = None;
+
+    // Connect to strap second. Windows BLE may drop an existing connection
+    // when a second peripheral connects, so verify the trainer is still alive
+    // afterward. If the strap killed the trainer, drop the strap — the trainer
+    // is more important for ERG control.
+    if let Some(s) = strap.clone() {
+        match s.connect().await {
+            Ok(()) => {
+                if let Some(t) = trainer.as_ref() && t.properties().await.is_err() {
+                    log::warn!("trainer disconnected after strap connect, dropping strap");
+                    strap = None;
+                }
+            }
+            Err(e) => {
+                log::warn!("strap connect failed, dropping it: {e}");
+                strap = None;
+            }
+        }
     }
 
     Ok((trainer, strap))

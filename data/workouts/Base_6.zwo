@@ -1,0 +1,13 @@
+<workout_file>
+    <author>S. A. Amundgård</author>
+    <name>Base 6</name>
+    <description>2:30:00 -&gt; 2:00:00 at Z2, 15 +15 warmup and cooldown</description>
+    <sportType>bike</sportType>
+    <tags>
+    </tags>
+    <workout>
+        <SteadyState Duration="900" Power="0.3"/>
+        <SteadyState Duration="7200" Power="0.65"/>
+        <SteadyState Duration="900" Power="0.3"/>
+    </workout>
+</workout_file>
