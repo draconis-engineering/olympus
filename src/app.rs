@@ -490,7 +490,7 @@ pub struct App {
 /// depends on the workout: a ramp test uses the best 60-s power × 0.75, every
 /// other ride the best 20-min power × 0.95.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FtpEstimate {
+pub struct FTPEstimate {
     /// Width of the rolling mean window in seconds (60 for ramp tests,
     /// 1200 otherwise).
     pub window_seconds: u32,
@@ -500,7 +500,7 @@ pub struct FtpEstimate {
     pub multiplier: f64,
 }
 
-impl FtpEstimate {
+impl FTPEstimate {
     /// The rounded, un-gated FTP suggestion.
     pub fn suggested(&self) -> u16 {
         (f64::from(self.best_power) * self.multiplier).round() as u16
@@ -669,7 +669,7 @@ impl App {
 
     /// Deterministic FTP estimate: picks the best window and multiplier based on
     /// the loaded workout (ramp test vs. normal).
-    pub fn ftp_estimate(&self) -> Option<FtpEstimate> {
+    pub fn ftp_estimate(&self) -> Option<FTPEstimate> {
         let powers: Vec<u16> = self
             .power_history
             .iter()
@@ -681,7 +681,7 @@ impl App {
             if best == 0 {
                 return None;
             }
-            Some(FtpEstimate {
+            Some(FTPEstimate {
                 window_seconds: 60,
                 best_power: best,
                 multiplier: 0.75,
@@ -691,7 +691,7 @@ impl App {
             if best == 0 {
                 return None;
             }
-            Some(FtpEstimate {
+            Some(FTPEstimate {
                 window_seconds: 1200,
                 best_power: best,
                 multiplier: 0.95,
@@ -1007,7 +1007,7 @@ impl App {
                         self.screen = Screen::Settings;
                         Action::Continue
                     }
-                    MainSelection::DevMngr => {
+                    MainSelection::Devices => {
                         self.screen = Screen::Devices;
                         Action::Continue
                     }
@@ -2003,7 +2003,7 @@ mod tests {
         // 320 × 0.75 = 240, clears 200 + 5 → prompt fires.
         assert_eq!(
             app.ftp_estimate(),
-            Some(FtpEstimate {
+            Some(FTPEstimate {
                 window_seconds: 60,
                 best_power: 320,
                 multiplier: 0.75,
@@ -2035,7 +2035,7 @@ mod tests {
         app.power_history = vec![240u64; 1200];
         assert_eq!(
             app.ftp_estimate(),
-            Some(FtpEstimate {
+            Some(FTPEstimate {
                 window_seconds: 1200,
                 best_power: 240,
                 multiplier: 0.95,

@@ -249,6 +249,6 @@ impl Palette {
 
 impl Default for Palette {
     fn default() -> Self {
-        Self::catppuccin_mocha()
+        Self::nord()
     }
 }

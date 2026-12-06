@@ -45,7 +45,7 @@ pub enum MainSelection {
     Control,
     Workouts,
     Settings,
-    DevMngr,
+    Devices,
     Stats,
     Quit,
 }
@@ -57,7 +57,7 @@ impl MainSelection {
         MainSelection::Control,
         MainSelection::Workouts,
         MainSelection::Settings,
-        MainSelection::DevMngr,
+        MainSelection::Devices,
         MainSelection::Stats,
         MainSelection::Quit,
     ];
@@ -142,13 +142,11 @@ impl SettingsSelection {
         SettingsSelection::Strava,
     ];
 
-    #[allow(dead_code)]
     pub fn next(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
     }
 
-    #[allow(dead_code)]
     pub fn prev(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];
@@ -158,11 +156,12 @@ impl SettingsSelection {
 #[derive(Default, Debug, PartialEq, Clone, Copy)]
 pub enum DevicesSelection {
     #[default]
-    Devices,
+    Trainers,
+    HRMs,
 }
 
 impl DevicesSelection {
-    const ALL: [DevicesSelection; 1] = [DevicesSelection::Devices];
+    const ALL: [DevicesSelection; 2] = [DevicesSelection::Trainers, DevicesSelection::HRMs];
 
     #[allow(dead_code)]
     pub fn next(&mut self) {
