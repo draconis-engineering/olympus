@@ -1,5 +1,0 @@
-Before your ride:
-1. cargo build --release
-2. scripts/package-release.sh --tag v1.1.0 (stages to dist/)
-3. scripts/install.sh on the ride machine to verify the wizard end-to-end
-4. Have a .zwo in data/workouts/, trainer nearby, PC set to never-sleep
