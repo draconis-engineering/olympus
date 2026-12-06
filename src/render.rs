@@ -19,7 +19,7 @@
 use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField};
 use super::color::{Palette, PaletteName};
 use super::math::{coggan_pwr_model, olt_hr_model, zone2color};
-use super::nav::{MainSelection, SettingsSelection};
+use super::nav::{DevicesSelection, Focus, MainSelection, SettingsSelection};
 use tui_big_text::{BigText, PixelSize};
 
 use ratatui::Frame;
@@ -383,26 +383,26 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
 fn footer(current: Screen, app: &App) -> Paragraph<'_> {
     let palette = app.settings.palette();
     let muted = palette.muted;
-    let accent_blue = palette.accent;
-    let hlgt_stl = Style::default()
-        .fg(accent_blue)
-        .add_modifier(Modifier::BOLD);
-    let bhlgt_stl = Style::default().add_modifier(Modifier::BOLD);
-    let sep = Span::styled(" | ", hlgt_stl.fg(muted));
+    let accent = palette.accent;
+    let highlight = Style::default().fg(accent).add_modifier(Modifier::BOLD);
+    let bold_hl = Style::default().add_modifier(Modifier::BOLD);
+    let sep = Span::styled(" | ", highlight.fg(muted));
 
     // Initialize un-highlighted
-    let mainspan = Span::styled(" Main page", bhlgt_stl);
-    let conspan = Span::styled(" Control panel", bhlgt_stl);
-    let dbspan = Span::styled(" Database", bhlgt_stl);
-    let setspan = Span::styled(" Settings", bhlgt_stl);
-    let statsspan = Span::styled(" Stats", bhlgt_stl);
-    let userspan = Span::styled(app.user(), hlgt_stl);
+    let mainspan = Span::styled(" Main page", bold_hl);
+    let conspan = Span::styled(" Control panel", bold_hl);
+    let dbspan = Span::styled(" Database", bold_hl);
+    let setspan = Span::styled(" Settings", bold_hl);
+    let devspan = Span::styled(" Devices", bold_hl);
+    let statsspan = Span::styled(" Stats", bold_hl);
+    let userspan = Span::styled(app.user(), highlight);
 
     let current_page: Span<'_> = match current {
         Screen::Main => mainspan,
         Screen::Control => conspan,
         Screen::Database => dbspan,
         Screen::Settings => setspan,
+        Screen::Devices => devspan,
         Screen::Stats => statsspan,
         // A session drill-down is still "inside" the Database screen.
         Screen::SessionDetail => dbspan,
@@ -1615,49 +1615,46 @@ fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 /// Draws the Settings screen, allowing the user to configure application settings.
+#[allow(unused_variables)]
 fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
-    use crate::nav::Focus;
     let palette = app.settings.palette();
-    let accent = palette.accent;
-    let muted = palette.muted;
-    let base = palette.base;
-    let secondary = palette.secondary;
-    let subtext = palette.subtext;
-    let text = palette.text;
-    let green = palette.green;
-    let red = palette.red;
     let selected = app.selections().settings();
     let focus = app.settings.focus;
 
-    // Divide screen into primary structural blocks
     let [sidebar_area, controls_area] =
         Layout::horizontal([Constraint::Percentage(25), Constraint::Percentage(75)]).areas(area);
 
-    // Focus-based border highlighting: the focused pane gets an Accent border,
-    // the unfocused pane a Muted border. An explicit "● FOCUS" marker in
-    // the title makes the active pane obvious even without color.
     let sidebar_focused = focus == Focus::Sidebar;
     let content_focused = focus == Focus::Content;
-    let nav_title = if sidebar_focused {
-        " Settings ● FOCUS "
-    } else {
-        " Settings "
+    let nav_title = " Settings ";
+    let ctl_title = match selected {
+        SettingsSelection::Appearance => " Appearance ",
+        SettingsSelection::Preferences => " Preferences ",
+        SettingsSelection::Parameters => " Parameters ",
+        SettingsSelection::Bluetooth => " Bluetooth ",
+        SettingsSelection::System => " System ",
+        SettingsSelection::User => " User ",
+        SettingsSelection::Strava => " Strava ",
     };
-    let cfg_title = if content_focused {
-        " Configuration ● FOCUS "
-    } else {
-        " Configuration "
-    };
+
     let nav_block = Block::default()
         .title(nav_title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(if sidebar_focused { accent } else { muted }));
+        .border_style(Style::default().fg(if sidebar_focused {
+            palette.accent
+        } else {
+            palette.muted
+        }));
 
     // Structural Frame 2: Right Active Content Container
     let controls_block = Block::default()
-        .title(cfg_title)
+        .title(ctl_title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(if content_focused { accent } else { muted }));
+        .border_style(Style::default().fg(if content_focused {
+            palette.accent
+        } else {
+            palette.muted
+        }));
 
     // Render the outer structural borders
     frame.render_widget(nav_block, sidebar_area);
@@ -1674,6 +1671,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         _,
         appearance,
         preferences,
+        parameters,
         bluetooth,
         system,
         user,
@@ -1687,83 +1685,126 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         Constraint::Length(3),
         Constraint::Length(3),
         Constraint::Length(3),
+        Constraint::Length(3),
         Constraint::Min(0),
     ])
     .areas(inner_sidebar);
 
-    // 5. Dynamic Style Helper: focus-aware highlighting.
-    // When the sidebar is focused, the selected row gets Accent bg/Bold.
-    // When focus is on the content pane, the selected sidebar row is
-    // muted (Secondary) so the user sees where Up/Down will act.
-    let get_item_style = |selection: SettingsSelection| {
+    fn get_item_style(
+        selected: &SettingsSelection,
+        selection: SettingsSelection,
+        sidebar_focused: bool,
+        palette: &Palette,
+    ) -> Style {
         if *selected == selection {
             if sidebar_focused {
                 Style::default()
-                    .fg(base)
-                    .bg(accent)
+                    .fg(palette.base)
+                    .bg(palette.accent)
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
-                    .fg(base)
-                    .bg(secondary)
+                    .fg(palette.base)
+                    .bg(palette.secondary)
                     .add_modifier(Modifier::BOLD)
             }
         } else {
-            Style::default().fg(subtext).add_modifier(Modifier::DIM)
+            Style::default()
+                .fg(palette.subtext)
+                .add_modifier(Modifier::DIM)
         }
-    };
+    }
 
-    fn display_name(s: String, selected: bool) -> String {
+    fn arrow(s: String, selected: bool) -> String {
         if selected {
-            format!(" -> {s} <- ")
+            format!(" > {s}   ")
         } else {
-            format!("    {s}    ")
+            format!("   {s}   ")
         }
     }
 
     // Construct borderless list menu options utilizing modern text prefix icons
     let appeartxt = Paragraph::new(Line::from(vec![Span::styled(
-        display_name(
+        arrow(
             "Appearance".to_string(),
             *selected == SettingsSelection::Appearance,
         ),
-        get_item_style(SettingsSelection::Appearance),
+        get_item_style(
+            selected,
+            SettingsSelection::Appearance,
+            sidebar_focused,
+            &palette,
+        ),
     )]));
 
     let preftxt = Paragraph::new(Line::from(vec![Span::styled(
-        display_name(
+        arrow(
             "Preferences".to_string(),
             *selected == SettingsSelection::Preferences,
         ),
-        get_item_style(SettingsSelection::Preferences),
+        get_item_style(
+            selected,
+            SettingsSelection::Preferences,
+            sidebar_focused,
+            &palette,
+        ),
+    )]));
+
+    let paramtxt = Paragraph::new(Line::from(vec![Span::styled(
+        arrow(
+            "Parameters".to_string(),
+            *selected == SettingsSelection::Parameters,
+        ),
+        get_item_style(
+            selected,
+            SettingsSelection::Parameters,
+            sidebar_focused,
+            &palette,
+        ),
     )]));
 
     let bttxt = Paragraph::new(Line::from(vec![Span::styled(
-        display_name(
+        arrow(
             "Bluetooth".to_string(),
             *selected == SettingsSelection::Bluetooth,
         ),
-        get_item_style(SettingsSelection::Bluetooth),
+        get_item_style(
+            selected,
+            SettingsSelection::Bluetooth,
+            sidebar_focused,
+            &palette,
+        ),
     )]));
 
     let systemtxt = Paragraph::new(Line::from(vec![Span::styled(
-        display_name("System".to_string(), *selected == SettingsSelection::System),
-        get_item_style(SettingsSelection::System),
+        arrow("System".to_string(), *selected == SettingsSelection::System),
+        get_item_style(
+            selected,
+            SettingsSelection::System,
+            sidebar_focused,
+            &palette,
+        ),
     )]));
 
     let usertxt = Paragraph::new(Line::from(vec![Span::styled(
-        display_name("User".to_string(), *selected == SettingsSelection::User),
-        get_item_style(SettingsSelection::User),
+        arrow("User".to_string(), *selected == SettingsSelection::User),
+        get_item_style(selected, SettingsSelection::User, sidebar_focused, &palette),
     )]));
 
     let stravatxt = Paragraph::new(Line::from(vec![Span::styled(
-        display_name("Strava".to_string(), *selected == SettingsSelection::Strava),
-        get_item_style(SettingsSelection::Strava),
+        arrow("Strava".to_string(), *selected == SettingsSelection::Strava),
+        get_item_style(
+            selected,
+            SettingsSelection::Strava,
+            sidebar_focused,
+            &palette,
+        ),
     )]));
 
     // Render menu items directly onto the canvas frame
     frame.render_widget(appeartxt, appearance);
     frame.render_widget(preftxt, preferences);
+    frame.render_widget(paramtxt, parameters);
     frame.render_widget(bttxt, bluetooth);
     frame.render_widget(systemtxt, system);
     frame.render_widget(usertxt, user);
@@ -1778,14 +1819,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     let content = match selected {
         SettingsSelection::Appearance => {
             let palette_name = app.settings.palette_name;
-            let mut lines = vec![
-                Line::from(Span::styled(
-                    "Color Theme",
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
-                )),
-                Line::from(Span::styled("-------------", Style::default().fg(muted))),
-                Line::from(""),
-            ];
+            let mut lines = vec![Line::from("")];
             for p in [
                 PaletteName::CatppuccinMocha,
                 PaletteName::CatppuccinFrappe,
@@ -1795,41 +1829,133 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             ] {
                 let is_sel = p == palette_name;
                 let style = if is_sel {
-                    Style::default().fg(text).bg(accent).add_modifier(Modifier::BOLD)
+                    Style::default()
+                        .fg(palette.text)
+                        .bg(palette.accent)
+                        .add_modifier(Modifier::BOLD)
                 } else {
-                    Style::default().fg(text)
+                    Style::default().fg(palette.text)
                 };
-                lines.push(Line::from(vec![
-                    Span::styled(format!("  {}  ", p.label()), style),
-                ]));
+                lines.push(Line::from(vec![Span::styled(
+                    format!("  {}  ", p.label()),
+                    style,
+                )]));
             }
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 "  Wheel circumference:",
-                Style::default().fg(text),
+                Style::default().fg(palette.text),
             )));
             lines.push(Line::from(vec![
                 Span::styled(
                     format!("  {:.2} m", app.settings.wheel_circumference_m),
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled("  (↑/↓ adjust)", Style::default().fg(muted)),
+                Span::styled("  (↑/↓ adjust)", Style::default().fg(palette.muted)),
             ]));
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 "  ↑/↓ change theme or wheel   Enter to apply",
-                Style::default().fg(muted),
+                Style::default().fg(palette.muted),
             )));
             Paragraph::new(lines)
         }
-        SettingsSelection::Preferences => Paragraph::new(vec![Line::from(" ")]),
+        SettingsSelection::Preferences => {
+            let palette = app.settings.palette();
+            let lines = vec![
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled("Theme color theme: ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        app.settings.palette_name.label(),
+                        Style::default().fg(palette.text),
+                    ),
+                ]),
+            ];
+            Paragraph::new(lines)
+        }
+        SettingsSelection::Parameters => {
+            let palette = app.settings.palette();
+            let lines = vec![
+                Line::from(Span::styled(
+                    "Parameters",
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(Span::styled(
+                    "-------------",
+                    Style::default().fg(palette.muted),
+                )),
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled("Wheel circumference: ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        format!("{:.2} m", app.settings.wheel_circumference_m),
+                        Style::default()
+                            .fg(palette.accent)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(" m", Style::default().fg(palette.muted)),
+                ]),
+                Line::from(vec![
+                    Span::styled("FTP: ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        format!("{} W", app.userdata().profile.ftp),
+                        Style::default().fg(palette.text),
+                    ),
+                ]),
+                Line::from(vec![
+                    Span::styled("Max HR: ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        format!("{} BPM", app.userdata().profile.max_hr),
+                        Style::default().fg(palette.text),
+                    ),
+                ]),
+                Line::from(vec![
+                    Span::styled("Weight: ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        format!("{:.1} kg", app.userdata().profile.weight),
+                        Style::default().fg(palette.text),
+                    ),
+                ]),
+                Line::from(vec![
+                    Span::styled("Height: ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        format!("{:.0} cm", app.userdata().profile.height),
+                        Style::default().fg(palette.text),
+                    ),
+                ]),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Wheel circumference used to convert trainer wheel revolutions",
+                    Style::default().fg(palette.subtext),
+                )),
+                Line::from(Span::styled(
+                    "into speed/distance on the road.",
+                    Style::default().fg(palette.subtext),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Adjust with Left/Right (1 m – 3 m).",
+                    Style::default().fg(palette.subtext),
+                )),
+                Line::from(Span::styled(
+                    "Edit FTP/weight/height in Settings → User.",
+                    Style::default().fg(palette.subtext),
+                )),
+            ];
+            Paragraph::new(lines)
+        }
         SettingsSelection::Bluetooth => {
             let (name, state) = app.connection();
             let state_label = state.label().to_string();
             let state_color = match &state {
-                BleUiState::Connected => green,
-                BleUiState::Error(_) => red,
-                _ => muted,
+                BleUiState::Connected => palette.green,
+                BleUiState::Error(_) => palette.red,
+                _ => palette.muted,
             };
             let detail = match &state {
                 BleUiState::Error(e) => e.to_string(),
@@ -1838,18 +1964,20 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             let mut lines = vec![
                 Line::from(Span::styled(
                     "Bluetooth Devices",
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
                 )),
                 Line::from(Span::styled(
                     "-----------------",
-                    Style::default().fg(muted),
+                    Style::default().fg(palette.muted),
                 )),
                 Line::from(vec![
-                    Span::styled("Trainer: ", Style::default().fg(muted)),
-                    Span::styled(name, Style::default().fg(text)),
+                    Span::styled("Trainer: ", Style::default().fg(palette.muted)),
+                    Span::styled(name, Style::default().fg(palette.text)),
                 ]),
                 Line::from(vec![
-                    Span::styled("Status:  ", Style::default().fg(muted)),
+                    Span::styled("Status:  ", Style::default().fg(palette.muted)),
                     Span::styled(state_label, Style::default().fg(state_color)),
                 ]),
             ];
@@ -1857,43 +1985,50 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             // live it is the authoritative heart-rate source.
             if app.strap_connected() {
                 lines.push(Line::from(vec![
-                    Span::styled("Strap:   ", Style::default().fg(muted)),
-                    Span::styled(app.strap_name.clone(), Style::default().fg(text)),
+                    Span::styled("Strap:   ", Style::default().fg(palette.muted)),
+                    Span::styled(app.strap_name.clone(), Style::default().fg(palette.text)),
                     Span::styled(
                         "  [CONNECTED]",
-                        Style::default().fg(green).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(palette.green)
+                            .add_modifier(Modifier::BOLD),
                     ),
                 ]));
             } else {
                 lines.push(Line::from(vec![
-                    Span::styled("Strap:   ", Style::default().fg(muted)),
+                    Span::styled("Strap:   ", Style::default().fg(palette.muted)),
                     Span::styled(
                         "none — HR comes from the trainer",
-                        Style::default().fg(subtext),
+                        Style::default().fg(palette.subtext),
                     ),
                 ]));
             }
             if !detail.is_empty() {
-                lines.push(Line::from(Span::styled(detail, red)));
+                lines.push(Line::from(Span::styled(detail, palette.red)));
             }
             lines.push(Line::from(""));
             lines.push(Line::from(vec![
-                Span::styled("Enter ", Style::default().fg(secondary)),
-                Span::styled("to re-scan for a trainer", Style::default().fg(muted)),
+                Span::styled("Enter ", Style::default().fg(palette.secondary)),
+                Span::styled(
+                    "to re-scan for a trainer",
+                    Style::default().fg(palette.muted),
+                ),
             ]));
             lines.push(Line::from(Span::styled(
                 "Any BLE smart trainer pairs over the open Fitness Machine Service; an HR strap can pair as a second device.",
-                Style::default().fg(muted),
+                Style::default().fg(palette.muted),
             )));
             lines.push(Line::from(""));
             let focus_hint = if content_focused {
-                "FOCUS: Content — Enter: scan  Tab/Left/Esc: sidebar"
+                "Enter: scan  Tab/Left/Esc: sidebar"
             } else {
-                "FOCUS: Sidebar — Up/Down: panel  Tab/Right: content"
+                "Up/Down: panel  Tab/Right: content"
             };
             lines.push(Line::from(Span::styled(
                 focus_hint,
-                Style::default().fg(muted).add_modifier(Modifier::DIM),
+                Style::default()
+                    .fg(palette.muted)
+                    .add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
         }
@@ -1905,26 +2040,33 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 "  Strava queue: empty".to_string()
             };
             let sys_hint = if content_focused {
-                "FOCUS: Content — Tab/Left/Esc: sidebar  Up/Down: panel"
+                "Tab/Left/Esc: sidebar  Up/Down: panel"
             } else {
-                "FOCUS: Sidebar — Up/Down: panel  Tab/Right: content"
+                "Up/Down: panel  Tab/Right: content"
             };
             Paragraph::new(vec![
                 Line::from(Span::styled(
                     "System Information",
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
                 )),
                 Line::from(Span::styled(
                     "------------------",
-                    Style::default().fg(muted),
+                    Style::default().fg(palette.muted),
                 )),
                 Line::from(format!("Version: {}", app.version())),
                 Line::from(""),
-                Line::from(Span::styled(strava_note, Style::default().fg(muted))),
+                Line::from(Span::styled(
+                    strava_note,
+                    Style::default().fg(palette.muted),
+                )),
                 Line::from(""),
                 Line::from(Span::styled(
                     sys_hint,
-                    Style::default().fg(muted).add_modifier(Modifier::DIM),
+                    Style::default()
+                        .fg(palette.muted)
+                        .add_modifier(Modifier::DIM),
                 )),
             ])
         }
@@ -1946,26 +2088,28 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                     if active && focused {
                         if st.editing {
                             Style::default()
-                                .fg(base)
-                                .bg(accent)
+                                .fg(palette.base)
+                                .bg(palette.accent)
                                 .add_modifier(Modifier::BOLD)
                         } else {
-                            Style::default().fg(accent).add_modifier(Modifier::BOLD)
+                            Style::default()
+                                .fg(palette.accent)
+                                .add_modifier(Modifier::BOLD)
                         }
                     } else if active {
                         // Active field but content pane not focused — muted.
-                        Style::default().fg(secondary).add_modifier(Modifier::BOLD)
+                        Style::default()
+                            .fg(palette.secondary)
+                            .add_modifier(Modifier::BOLD)
                     } else {
-                        Style::default().fg(subtext)
+                        Style::default().fg(palette.subtext)
                     },
                 )])
             };
             let mut lines = vec![
-                Line::from("User Settings"),
-                Line::from("--------------"),
                 Line::from(Span::styled(
                     "Edit rider profile. Changes apply live.",
-                    Style::default().fg(muted),
+                    Style::default().fg(palette.muted),
                 )),
                 Line::from(""),
             ];
@@ -2003,18 +2147,27 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             } else {
                 "FOCUS: Sidebar — Up/Down: panel  Tab/Right: content  Enter: select"
             };
-            lines.push(Line::from(Span::styled(hint, Style::default().fg(muted))));
+            lines.push(Line::from(Span::styled(
+                hint,
+                Style::default().fg(palette.muted),
+            )));
             // Persistent global focus hint at the bottom of the User panel.
             lines.push(Line::from(Span::styled(
                 "Tab toggles focus — highlighted pane receives arrow keys",
-                Style::default().fg(muted).add_modifier(Modifier::DIM),
+                Style::default()
+                    .fg(palette.muted)
+                    .add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
         }
         SettingsSelection::Strava => {
             let connected = app.strava_connected;
             let queue = crate::strava::load_queue();
-            let status_color = if connected { green } else { secondary };
+            let status_color = if connected {
+                palette.green
+            } else {
+                palette.secondary
+            };
             let status_label = if connected {
                 "CONNECTED"
             } else {
@@ -2023,14 +2176,16 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             let mut lines = vec![
                 Line::from(Span::styled(
                     "Strava Auto-Upload",
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
                 )),
                 Line::from(Span::styled(
                     "------------------",
-                    Style::default().fg(muted),
+                    Style::default().fg(palette.muted),
                 )),
                 Line::from(vec![
-                    Span::styled("Status: ", Style::default().fg(muted)),
+                    Span::styled("Status: ", Style::default().fg(palette.muted)),
                     Span::styled(
                         status_label,
                         Style::default()
@@ -2041,75 +2196,80 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             ];
             if connected {
                 lines.push(Line::from(vec![
-                    Span::styled("Token:  ", Style::default().fg(muted)),
+                    Span::styled("Token:  ", Style::default().fg(palette.muted)),
                     Span::styled(
                         "stored at data/user/strava.json",
-                        Style::default().fg(subtext),
+                        Style::default().fg(palette.subtext),
                     ),
                 ]));
                 lines.push(Line::from(vec![
-                    Span::styled("Queue:  ", Style::default().fg(muted)),
+                    Span::styled("Queue:  ", Style::default().fg(palette.muted)),
                     Span::styled(
                         format!("{} pending", queue.len()),
-                        Style::default().fg(text),
+                        Style::default().fg(palette.text),
                     ),
                 ]));
                 lines.push(Line::from(""));
                 lines.push(Line::from(vec![
-                    Span::styled("Enter ", Style::default().fg(secondary)),
-                    Span::styled("to disconnect", Style::default().fg(muted)),
+                    Span::styled("Enter ", Style::default().fg(palette.secondary)),
+                    Span::styled("to disconnect", Style::default().fg(palette.muted)),
                 ]));
             } else {
                 lines.push(Line::from(Span::styled(
                     "No token — rides will be queued and uploaded later.",
-                    Style::default().fg(subtext),
+                    Style::default().fg(palette.subtext),
                 )));
                 if !queue.is_empty() {
                     lines.push(Line::from(vec![
-                        Span::styled("Queue:  ", Style::default().fg(muted)),
+                        Span::styled("Queue:  ", Style::default().fg(palette.muted)),
                         Span::styled(
                             format!("{} pending", queue.len()),
-                            Style::default().fg(secondary),
+                            Style::default().fg(palette.secondary),
                         ),
                     ]));
                 }
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
                     "To connect:",
-                    Style::default().fg(text).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(palette.text)
+                        .add_modifier(Modifier::BOLD),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  1. Create a Strava API app at strava.com/settings/api",
-                    Style::default().fg(subtext),
+                    Style::default().fg(palette.subtext),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  2. Set STRAVA_CLIENT_ID + STRAVA_CLIENT_SECRET env vars",
-                    Style::default().fg(subtext),
+                    Style::default().fg(palette.subtext),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  3. Run: cargo run --bin strava-auth  (or use the helper)",
-                    Style::default().fg(subtext),
+                    Style::default().fg(palette.subtext),
                 )));
                 lines.push(Line::from(Span::styled(
                     "  4. Paste the code — token saved to strava.json",
-                    Style::default().fg(subtext),
+                    Style::default().fg(palette.subtext),
                 )));
                 lines.push(Line::from(""));
                 lines.push(Line::from(vec![
-                    Span::styled("c ", Style::default().fg(secondary)),
-                    Span::styled("to refresh status after auth", Style::default().fg(muted)),
+                    Span::styled("c ", Style::default().fg(palette.secondary)),
+                    Span::styled(
+                        "to refresh status after auth",
+                        Style::default().fg(palette.muted),
+                    ),
                 ]));
             }
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 "On Save, FIT uploads automatically; offline goes to queue and retries next boot.",
-                Style::default().fg(muted),
+                Style::default().fg(palette.muted),
             )));
             if let Some(msg) = &app.strava_status {
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
                     msg.clone(),
-                    Style::default().fg(accent),
+                    Style::default().fg(palette.accent),
                 )));
             }
             lines.push(Line::from(""));
@@ -2120,12 +2280,122 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             };
             lines.push(Line::from(Span::styled(
                 strava_hint,
-                Style::default().fg(muted).add_modifier(Modifier::DIM),
+                Style::default()
+                    .fg(palette.muted)
+                    .add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
         }
     };
 
+    frame.render_widget(content, inner_controls_area);
+}
+
+fn devices_draw(frame: &mut Frame, area: Rect, app: &App) {
+    let [sidebar_area, controls_area] =
+        Layout::horizontal([Constraint::Percentage(25), Constraint::Percentage(75)]).areas(area);
+
+    let selected = app.selections().devices();
+    let palette = app.settings.palette();
+    let focus = app.settings.focus;
+    let sidebar_focused = focus == Focus::Sidebar;
+    let content_focused = focus == Focus::Content;
+    let nav_title = " Devices ";
+    let ctl_title = match selected {
+        DevicesSelection::Devices => "Devices",
+    };
+
+    let nav_block = Block::default()
+        .title(nav_title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(if sidebar_focused {
+            palette.accent
+        } else {
+            palette.muted
+        }));
+
+    let controls_block = Block::default()
+        .title(ctl_title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(if content_focused {
+            palette.accent
+        } else {
+            palette.muted
+        }));
+
+    frame.render_widget(nav_block, sidebar_area);
+    frame.render_widget(controls_block, controls_area);
+
+    let inner_sidebar = sidebar_area.inner(Margin {
+        horizontal: 1,
+        vertical: 1,
+    });
+
+    let [_, trainers, _etc] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(3),
+        Constraint::Min(0),
+    ])
+    .areas(inner_sidebar);
+
+    fn get_item_style(
+        selected: &DevicesSelection,
+        selection: DevicesSelection,
+        sidebar_focused: bool,
+        palette: &Palette,
+    ) -> Style {
+        if *selected == selection {
+            if sidebar_focused {
+                Style::default()
+                    .fg(palette.base)
+                    .bg(palette.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+                    .fg(palette.base)
+                    .bg(palette.secondary)
+                    .add_modifier(Modifier::BOLD)
+            }
+        } else {
+            Style::default()
+                .fg(palette.subtext)
+                .add_modifier(Modifier::DIM)
+        }
+    }
+
+    fn display_name(s: String, selected: bool) -> String {
+        if selected {
+            format!(" > {s}")
+        } else {
+            format!("   {s}")
+        }
+    }
+
+    let trainertxt = Paragraph::new(Line::from(vec![Span::styled(
+        display_name(
+            "Trainers".to_string(),
+            *selected == DevicesSelection::Devices,
+        ),
+        get_item_style(
+            selected,
+            DevicesSelection::Devices,
+            sidebar_focused,
+            &palette,
+        ),
+    )]));
+
+    // Render menu items directly onto the canvas frame
+    frame.render_widget(trainertxt, trainers);
+
+    // Draw actual content inside the Right Control Panel based on active selection
+    let inner_controls_area = controls_area.inner(Margin {
+        horizontal: 2,
+        vertical: 1,
+    });
+
+    let content = match selected {
+        DevicesSelection::Devices => Paragraph::new(vec![Line::from("Devices")]),
+    };
     frame.render_widget(content, inner_controls_area);
 }
 
@@ -2351,6 +2621,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Control => active_control_draw(frame, main_area, app),
         Screen::Database => database_draw(frame, main_area, app),
         Screen::Settings => settings_draw(frame, main_area, app),
+        Screen::Devices => devices_draw(frame, main_area, app),
         Screen::Stats => stats_draw(frame, main_area, app),
         Screen::SessionDetail => session_detail_draw(frame, main_area, app),
     };

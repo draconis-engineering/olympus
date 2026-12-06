@@ -1,33 +1,33 @@
 /*
-* Nav.rs implements the navigation system for the Olympus TUI.
-* Copyright (C) 2026 Simon Stordal Amundgård
-*
-* This program is free software: you can redistribute it and/or modify
-* it under the terms of the GNU General Public License as published by
-* the Free Software Foundation, either version 3 of the License, or
-* any later version.
-*
-* This program is distributed in the hope that it will be useful,
-* but WITHOUT ANY WARRANTY; without even the implied warranty of
-* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-* GNU General Public License for more details.
-*
-* You should have received a copy of the GNU General Public License
-* along with this program. If not, see http://www.gnu.org/licenses.
-*/
+ * Nav.rs implements the navigation system for the Olympus TUI.
+ * Copyright (C) 2026 Simon Stordal Amundgård
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses.
+ */
 
 use super::app::Screen;
 
 /*
-* ---------------------------------------------------------------------------
-* Selection navigation
-*
-* Each selection has a stable, explicitly ordered list of its variants. Moving
-* up/down simply indexes into that list with wrapping arithmetic, so there is
-* no hand-maintained match chain to get out of sync, and navigation is always
-* bounded — it can never panic or fall off either end.
-* ---------------------------------------------------------------------------
-*/
+ * ---------------------------------------------------------------------------
+ * Selection navigation
+ *
+ * Each selection has a stable, explicitly ordered list of its variants. Moving
+ * up/down simply indexes into that list with wrapping arithmetic, so there is
+ * no hand-maintained match chain to get out of sync, and navigation is always
+ * bounded — it can never panic or fall off either end.
+ * ---------------------------------------------------------------------------
+ */
 
 /// Radius of a closed loop: `count > 0` guarantees wrapping indexes stay in range.
 /// All menus have at least one entry, so this never underflows.
@@ -45,25 +45,30 @@ pub enum MainSelection {
     Control,
     Workouts,
     Settings,
+    DevMngr,
     Stats,
     Quit,
 }
 
 impl MainSelection {
     /// All variants, in display order (first = top of the menu).
-    const ALL: [MainSelection; 6] = [
+    const ALL: [MainSelection; 7] = [
         MainSelection::NewRide,
         MainSelection::Control,
         MainSelection::Workouts,
         MainSelection::Settings,
+        MainSelection::DevMngr,
         MainSelection::Stats,
         MainSelection::Quit,
     ];
 
+    #[allow(dead_code)]
     pub fn next(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
     }
+
+    #[allow(dead_code)]
     pub fn prev(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];
@@ -79,10 +84,13 @@ pub enum ControlSelection {
 impl ControlSelection {
     const ALL: [ControlSelection; 1] = [ControlSelection::Main];
 
+    #[allow(dead_code)]
     pub fn next(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
     }
+
+    #[allow(dead_code)]
     pub fn prev(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];
@@ -98,10 +106,13 @@ pub enum DatabaseSelection {
 impl DatabaseSelection {
     const ALL: [DatabaseSelection; 1] = [DatabaseSelection::Main];
 
+    #[allow(dead_code)]
     pub fn next(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
     }
+
+    #[allow(dead_code)]
     pub fn prev(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];
@@ -113,6 +124,7 @@ pub enum SettingsSelection {
     #[default]
     Appearance,
     Preferences,
+    Parameters,
     Bluetooth,
     System,
     User,
@@ -120,19 +132,45 @@ pub enum SettingsSelection {
 }
 
 impl SettingsSelection {
-    const ALL: [SettingsSelection; 6] = [
+    const ALL: [SettingsSelection; 7] = [
         SettingsSelection::Appearance,
         SettingsSelection::Preferences,
+        SettingsSelection::Parameters,
         SettingsSelection::Bluetooth,
         SettingsSelection::System,
         SettingsSelection::User,
         SettingsSelection::Strava,
     ];
 
+    #[allow(dead_code)]
     pub fn next(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
     }
+
+    #[allow(dead_code)]
+    pub fn prev(&mut self) {
+        let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
+        *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];
+    }
+}
+
+#[derive(Default, Debug, PartialEq, Clone, Copy)]
+pub enum DevicesSelection {
+    #[default]
+    Devices,
+}
+
+impl DevicesSelection {
+    const ALL: [DevicesSelection; 1] = [DevicesSelection::Devices];
+
+    #[allow(dead_code)]
+    pub fn next(&mut self) {
+        let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
+        *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
+    }
+
+    #[allow(dead_code)]
     pub fn prev(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];
@@ -149,10 +187,13 @@ pub enum StatsSelection {
 impl StatsSelection {
     const ALL: [StatsSelection; 2] = [StatsSelection::Overview, StatsSelection::Rides];
 
+    #[allow(dead_code)]
     pub fn next(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
     }
+
+    #[allow(dead_code)]
     pub fn prev(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];
@@ -177,9 +218,11 @@ impl Focus {
             Focus::Content => Focus::Sidebar,
         }
     }
+
     pub fn _is_sidebar(self) -> bool {
         self == Focus::Sidebar
     }
+
     pub fn _is_content(self) -> bool {
         self == Focus::Content
     }
@@ -191,8 +234,10 @@ pub struct Selections {
     pub control_select: ControlSelection,
     pub database_select: DatabaseSelection,
     pub settings_select: SettingsSelection,
+    pub devices_select: DevicesSelection,
     pub stats_select: StatsSelection,
 }
+
 impl Selections {
     pub fn new() -> Self {
         Self {
@@ -200,33 +245,45 @@ impl Selections {
             control_select: ControlSelection::default(),
             database_select: DatabaseSelection::default(),
             settings_select: SettingsSelection::default(),
+            devices_select: DevicesSelection::default(),
             stats_select: StatsSelection::default(),
         }
     }
+
     pub fn main(&self) -> &MainSelection {
         &self.main_select
     }
+
     pub fn settings(&self) -> &SettingsSelection {
         &self.settings_select
     }
+
+    pub fn devices(&self) -> &DevicesSelection {
+        &self.devices_select
+    }
+
     pub fn stats(&self) -> &StatsSelection {
         &self.stats_select
     }
+
     pub fn next(&mut self, screen: Screen) {
         match screen {
             Screen::Main => self.main_select.next(),
             Screen::Control => self.control_select.next(),
             Screen::Database | Screen::SessionDetail => self.database_select.next(),
             Screen::Settings => self.settings_select.next(),
+            Screen::Devices => self.devices_select.next(),
             Screen::Stats => self.stats_select.next(),
         }
     }
+
     pub fn prev(&mut self, screen: Screen) {
         match screen {
             Screen::Main => self.main_select.prev(),
             Screen::Control => self.control_select.prev(),
             Screen::Database | Screen::SessionDetail => self.database_select.prev(),
             Screen::Settings => self.settings_select.prev(),
+            Screen::Devices => self.devices_select.prev(),
             Screen::Stats => self.stats_select.prev(),
         }
     }

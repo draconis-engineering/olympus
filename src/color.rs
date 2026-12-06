@@ -32,6 +32,7 @@ pub enum PaletteName {
     Nord,
 }
 
+#[allow(dead_code)]
 impl PaletteName {
     /// Human-readable label for the settings menu.
     pub const fn label(self) -> &'static str {

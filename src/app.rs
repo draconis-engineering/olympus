@@ -172,6 +172,7 @@ pub enum Screen {
     Control,
     Database,
     Settings,
+    Devices,
     Stats,
     /// Drill-down view of a single stored session (Phase 3).
     SessionDetail,
@@ -1006,6 +1007,10 @@ impl App {
                         self.screen = Screen::Settings;
                         Action::Continue
                     }
+                    MainSelection::DevMngr => {
+                        self.screen = Screen::Devices;
+                        Action::Continue
+                    }
                     MainSelection::Stats => {
                         self.load_stats();
                         self.screen = Screen::Stats;
@@ -1204,54 +1209,57 @@ impl App {
                     _ => Action::Continue,
                 },
                 // Non-User panels: content is read-only, Enter still triggers action.
-                    _ => match key_code {
-                        KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc => {
-                            self.settings.focus = Focus::Sidebar;
-                            Action::Continue
-                        }
-                        // Appearance panel: Up/Down cycle themes, Enter saves.
-                        KeyCode::Up if panel == SettingsSelection::Appearance => {
-                            self.settings.palette_name = self.settings.palette_name.prev();
-                            let _ = crate::data::save_settings(&crate::data::Settings {
-                                palette: self.settings.palette_name,
-                                wheel_circumference_m: self.settings.wheel_circumference_m,
-                            });
-                            Action::Continue
-                        }
-                        KeyCode::Down if panel == SettingsSelection::Appearance => {
-                            self.settings.palette_name = self.settings.palette_name.next();
-                            let _ = crate::data::save_settings(&crate::data::Settings {
-                                palette: self.settings.palette_name,
-                                wheel_circumference_m: self.settings.wheel_circumference_m,
-                            });
-                            Action::Continue
-                        }
-                        KeyCode::Enter if panel == SettingsSelection::Appearance => {
-                            let _ = crate::data::save_settings(&crate::data::Settings {
-                                palette: self.settings.palette_name,
-                                wheel_circumference_m: self.settings.wheel_circumference_m,
-                            });
-                            Action::Continue
-                        }
-                        KeyCode::Left if panel == SettingsSelection::Appearance => {
-                            self.settings.wheel_circumference_m =
-                                (self.settings.wheel_circumference_m - 0.05).max(1.0);
-                            let _ = crate::data::save_settings(&crate::data::Settings {
-                                palette: self.settings.palette_name,
-                                wheel_circumference_m: self.settings.wheel_circumference_m,
-                            });
-                            Action::Continue
-                        }
-                        KeyCode::Right if panel == SettingsSelection::Appearance => {
-                            self.settings.wheel_circumference_m =
-                                (self.settings.wheel_circumference_m + 0.05).min(3.0);
-                            let _ = crate::data::save_settings(&crate::data::Settings {
-                                palette: self.settings.palette_name,
-                                wheel_circumference_m: self.settings.wheel_circumference_m,
-                            });
-                            Action::Continue
-                        }
-                        KeyCode::Enter if panel == SettingsSelection::Bluetooth => Action::Scan,
+                _ => match key_code {
+                    KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc => {
+                        self.settings.focus = Focus::Sidebar;
+                        Action::Continue
+                    }
+                    // Appearance panel: Up/Down navigate sidebar, Enter saves.
+                    KeyCode::Enter if panel == SettingsSelection::Appearance => {
+                        let _ = crate::data::save_settings(&crate::data::Settings {
+                            palette: self.settings.palette_name,
+                            wheel_circumference_m: self.settings.wheel_circumference_m,
+                        });
+                        Action::Continue
+                    }
+                    KeyCode::Left if panel == SettingsSelection::Appearance => {
+                        self.settings.wheel_circumference_m =
+                            (self.settings.wheel_circumference_m - 0.05).max(1.0);
+                        let _ = crate::data::save_settings(&crate::data::Settings {
+                            palette: self.settings.palette_name,
+                            wheel_circumference_m: self.settings.wheel_circumference_m,
+                        });
+                        Action::Continue
+                    }
+                    KeyCode::Right if panel == SettingsSelection::Appearance => {
+                        self.settings.wheel_circumference_m =
+                            (self.settings.wheel_circumference_m + 0.05).min(3.0);
+                        let _ = crate::data::save_settings(&crate::data::Settings {
+                            palette: self.settings.palette_name,
+                            wheel_circumference_m: self.settings.wheel_circumference_m,
+                        });
+                        Action::Continue
+                    }
+                    // Parameters panel: Left/Right adjust wheel circumference
+                    KeyCode::Left if panel == SettingsSelection::Parameters => {
+                        self.settings.wheel_circumference_m =
+                            (self.settings.wheel_circumference_m - 0.05).max(1.0);
+                        let _ = crate::data::save_settings(&crate::data::Settings {
+                            palette: self.settings.palette_name,
+                            wheel_circumference_m: self.settings.wheel_circumference_m,
+                        });
+                        Action::Continue
+                    }
+                    KeyCode::Right if panel == SettingsSelection::Parameters => {
+                        self.settings.wheel_circumference_m =
+                            (self.settings.wheel_circumference_m + 0.05).min(3.0);
+                        let _ = crate::data::save_settings(&crate::data::Settings {
+                            palette: self.settings.palette_name,
+                            wheel_circumference_m: self.settings.wheel_circumference_m,
+                        });
+                        Action::Continue
+                    }
+                    KeyCode::Enter if panel == SettingsSelection::Bluetooth => Action::Scan,
                     KeyCode::Enter
                         if panel == SettingsSelection::Strava && self.strava_connected =>
                     {
@@ -1728,7 +1736,8 @@ mod tests {
     fn settings_bluetooth_enter_emits_scan() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
         app.handle_key_press(KeyCode::Char('s')); // to Settings (Appearance panel by default)
-        // Navigate down to Bluetooth: Appearance -> Preferences -> Bluetooth
+        // Navigate down to Bluetooth: Appearance -> Preferences -> Parameters -> Bluetooth
+        app.handle_key_press(KeyCode::Down);
         app.handle_key_press(KeyCode::Down);
         app.handle_key_press(KeyCode::Down);
         assert_eq!(
@@ -1747,7 +1756,8 @@ mod tests {
     fn settings_non_bluetooth_enter_is_continue() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
         app.handle_key_press(KeyCode::Char('s')); // to Settings (Appearance panel by default)
-        // Navigate down to System: Appearance -> Preferences -> Bluetooth -> System
+        // Navigate down to System: Appearance -> Preferences -> Parameters -> Bluetooth -> System
+        app.handle_key_press(KeyCode::Down);
         app.handle_key_press(KeyCode::Down);
         app.handle_key_press(KeyCode::Down);
         app.handle_key_press(KeyCode::Down);
@@ -1816,7 +1826,7 @@ mod tests {
     fn quit_confirmation_flow() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
         // Drive the Main menu down to "Quit" and press Enter.
-        for _ in 0..5 {
+        for _ in 0..6 {
             app.handle_key_press(KeyCode::Down);
         }
         assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Continue);
@@ -1827,7 +1837,7 @@ mod tests {
 
         // 'n' / Esc dismiss and do NOT quit.
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        for _ in 0..5 {
+        for _ in 0..6 {
             app.handle_key_press(KeyCode::Down);
         }
         app.handle_key_press(KeyCode::Enter);
