@@ -148,11 +148,11 @@ Start the app with no sensors paired and Olympus stays honest: the Control panel
 
 ### Locked slice · Phases 7–12 (shipped)
 
- - [x] Docs as source of truth 
- - [x] trust the numbers
- - [x] HR-strap merge
- - [x] FTP ramp test + first-ride onboarding
- - [x] Strava auto-upload (PKCE + queued retry)
+- [x] Docs as source of truth
+- [x] trust the numbers
+- [x] HR-strap merge
+- [x] FTP ramp test + first-ride onboarding
+- [x] Strava auto-upload (PKCE + queued retry)
 
 Running as `1.1.0`, tag `v1.1.0`.
 

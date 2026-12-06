@@ -173,7 +173,8 @@ pub fn best_rolling_mean(powers: &[u16], window: usize) -> u16 {
     let mut sum: u32 = powers[..window].iter().map(|&v| v as u32).sum();
     let mut best = sum;
     for i in window..n {
-        sum += powers[i] as u32 - powers[i - window] as u32; // CRASHES HERE / OVERFLOW
+        sum += powers[i] as u32;
+        sum -= powers[i - window] as u32;
         best = best.max(sum);
     }
     (best / window as u32) as u16

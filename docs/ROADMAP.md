@@ -12,12 +12,12 @@ This roadmap was cut 2026-09-04 after a competitive pass against the dominant ri
 
 ## 0. Competitive Positioning
 
-| Competitor | What they are best at | What Olympus does **not** try to replicate |
-| ---------- | --------------------- | ------------------------------------------ |
-| **Strava** | Social feed, segments, 135 M users | Social graph, clubs, segments hosting. Olympus _exports to_ Strava; it doesn't host. |
-| **Rouvy** | 1 300+ real-video AR routes | Video / AR overlay. Terminal Braille cannot compete. |
-| **Garmin / Tacx Training** | Deep Garmin-ecosystem integration | Locked to Garmin/Tacx world. Olympus speaks open FTMS to any trainer, stays offline-first. |
-| **TrainerRoad / Zwift** | Adaptive AI, 3 000 workouts, virtual worlds | Full AI coaching, MMO racing. Olympus ships a deterministic `best20×0.95` FTP heuristic and integrates _out_ via FIT. |
+| Competitor                 | What they are best at                       | What Olympus does **not** try to replicate                                                                            |
+| -------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Strava**                 | Social feed, segments, 135 M users          | Social graph, clubs, segments hosting. Olympus _exports to_ Strava; it doesn't host.                                  |
+| **Rouvy**                  | 1 300+ real-video AR routes                 | Video / AR overlay. Terminal Braille cannot compete.                                                                  |
+| **Garmin / Tacx Training** | Deep Garmin-ecosystem integration           | Locked to Garmin/Tacx world. Olympus speaks open FTMS to any trainer, stays offline-first.                            |
+| **TrainerRoad / Zwift**    | Adaptive AI, 3 000 workouts, virtual worlds | Full AI coaching, MMO racing. Olympus ships a deterministic `best20×0.95` FTP heuristic and integrates _out_ via FIT. |
 
 **Olympus wins on:** precision ERG (`SetTargetPower` + `ramp_target` FTMS `0x03/0x2AD9`, `src/ble.rs`), accurate NP/IF/TSS/kJ (`src/math.rs`), `rusqlite` + per-second `samples` retro-analytics (`src/data.rs`), headless `tokio` + RPi-in-garage, zero subscription, terminal-native, inclusive hardware requirements.
 
@@ -25,13 +25,13 @@ This roadmap was cut 2026-09-04 after a competitive pass against the dominant ri
 
 ## 1. Shipped — 1.0 MVP (Phases 0–6)
 
-| Phase | Delivered | Headline |
-| ----- | --------- | -------- |
+| Phase   | Delivered | Headline                                                                                                                                                                                                                                                                        |
+| ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **0–2** | `3ef2f08` | Correctness, ride control, BLE. FIT `total_calories` from avg pwr + `start` from first sample; `ensure_data_dirs()` on boot; `--help`/`--version` CLI; `+/-` ±5 W ERG nudge, `n`/`p` skip/prev step, `e` ERG↔hold; BLE Settings `Scan` button, `ramp_target` 2–3 s linear ramp. |
-| **3** | `9180f34` | History & Stats. Sessions drill-down (Braille power(t) replay); Stats: weekly TSS bars, PR curve `1m/5m/20m`, volume — from local SQLite. |
-| **4** | `7f71b0b` | Content & FTP. 4 curated workouts; Workouts list shows `TSS \| duration`; summary prompt `best20×0.95 → Update FTP?`. |
-| **5** | `67f5165` | Export (manual). Summary hint `FIT ready at data/.fit/ride_*.fit — drag to Garmin Connect`. |
-| **6** | `d8f76a1` | Polish & release. `?` keybind help overlay; tag `v1.0.0`. |
+| **3**   | `9180f34` | History & Stats. Sessions drill-down (Braille power(t) replay); Stats: weekly TSS bars, PR curve `1m/5m/20m`, volume — from local SQLite.                                                                                                                                       |
+| **4**   | `7f71b0b` | Content & FTP. 4 curated workouts; Workouts list shows `TSS \| duration`; summary prompt `best20×0.95 → Update FTP?`.                                                                                                                                                           |
+| **5**   | `67f5165` | Export (manual). Summary hint `FIT ready at data/.fit/ride_*.fit — drag to Garmin Connect`.                                                                                                                                                                                     |
+| **6**   | `d8f76a1` | Polish & release. `?` keybind help overlay; tag `v1.0.0`.                                                                                                                                                                                                                       |
 
 Tests: **96 passing**, clippy baseline **18 pre-existing warnings**.
 
@@ -39,14 +39,14 @@ Tests: **96 passing**, clippy baseline **18 pre-existing warnings**.
 
 ## 2. Shipped — 1.1 (Phases 7–12)
 
-| Phase | Delivered | Headline |
-| ----- | --------- | -------- |
-| **7** | — | Docs = source of truth. ROADMAP/README compacted; function-first references; anti-drift rule. |
-| **8** | — | Trust the numbers. Pause-proof TSS/stats; honest `ELEV/GRAD`; no made-up data (simulated BLE removed). |
-| **9** | — | HR strap merge. Dual-peripheral BT (trainer + strap); strap-priority HR merge; `classify()` heuristics. |
-| **10** | — | FTP ramp test + first-ride onboarding. `ramp_test.zwo`, `is_ramp_test`, `ftp_estimate()` (0.75 × best60 for ramp, best20×0.95 otherwise), onboarding hint gated by `has_ride_history`. |
-| **11** | — | Distribution & installation. Release pipeline (`package-release.sh`), native Linux packages (`package-native.sh` deb/rpm/arch), setup wizards (`install.sh` + `install.ps1`), per-OS Bluetooth notes, version gate `1.1.0` + tag `v1.1.0`. |
-| **12** | — | Auto-upload to Strava. PKCE OAuth, token + refresh persisted (`data/user/strava.json`, gitignored), FIT multipart upload on Save, offline queue with boot retry, `strava-auth` helper binary. |
+| Phase  | Delivered | Headline                                                                                                                                                                                                                                   |
+| ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **7**  | —         | Docs = source of truth. ROADMAP/README compacted; function-first references; anti-drift rule.                                                                                                                                              |
+| **8**  | —         | Trust the numbers. Pause-proof TSS/stats; honest `ELEV/GRAD`; no made-up data (simulated BLE removed).                                                                                                                                     |
+| **9**  | —         | HR strap merge. Dual-peripheral BT (trainer + strap); strap-priority HR merge; `classify()` heuristics.                                                                                                                                    |
+| **10** | —         | FTP ramp test + first-ride onboarding. `ramp_test.zwo`, `is_ramp_test`, `ftp_estimate()` (0.75 × best60 for ramp, best20×0.95 otherwise), onboarding hint gated by `has_ride_history`.                                                     |
+| **11** | —         | Distribution & installation. Release pipeline (`package-release.sh`), native Linux packages (`package-native.sh` deb/rpm/arch), setup wizards (`install.sh` + `install.ps1`), per-OS Bluetooth notes, version gate `1.1.0` + tag `v1.1.0`. |
+| **12** | —         | Auto-upload to Strava. PKCE OAuth, token + refresh persisted (`data/user/strava.json`, gitignored), FIT multipart upload on Save, offline queue with boot retry, `strava-auth` helper binary.                                              |
 
 Tests: **96 passing**, clippy clean.
 
@@ -89,6 +89,10 @@ The rider profile (`data/user/profile.json`) currently holds username/weight/hei
 - [ ] Color palette selector (Appearance tab in Settings — already scaffolded via `PaletteName` enum + `settings.json`)
 - [ ] Customizable control panel layout (which big numbers show, in what order)
 - [ ] Speed/cadence sensor support (BLE CPS/CSC as fallback when trainer doesn't broadcast wheel revs)
+
+## Revision 2 - 2027 and beyond ->
+
+### Phase 1 - Advanced retroanalysis, M.O.N.S., and more
 
 ---
 

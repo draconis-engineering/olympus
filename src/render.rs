@@ -1684,7 +1684,6 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             palette.muted
         }));
 
-    // Structural Frame 2: Right Active Content Container
     let controls_block = Block::default()
         .title(ctl_title)
         .borders(Borders::ALL)
@@ -1694,17 +1693,14 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             palette.muted
         }));
 
-    // Render the outer structural borders
     frame.render_widget(nav_block, sidebar_area);
     frame.render_widget(controls_block, controls_area);
 
-    // Inset the left margin slightly to separate border lines from inner text
     let inner_sidebar = sidebar_area.inner(Margin {
         horizontal: 1,
         vertical: 1,
     });
 
-    // Slice the inner sidebar area vertically for text item groups
     let [
         _,
         appearance,
@@ -1728,7 +1724,6 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     ])
     .areas(inner_sidebar);
 
-    // Construct borderless list menu options utilizing modern text prefix icons
     let appeartxt = Paragraph::new(Line::from(vec![Span::styled(
         arrow(
             "Appearance".to_string(),
@@ -1824,7 +1819,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     let content = match selected {
         SettingsSelection::Appearance => {
             let palette_name = app.settings.palette_name;
-            let mut lines = vec![Line::from("")];
+            let mut lines = vec![Line::from(""), Line::from("Available themes:")];
             for p in [
                 PaletteName::CatppuccinMocha,
                 PaletteName::CatppuccinFrappe,
@@ -1849,21 +1844,10 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(lines)
         }
         SettingsSelection::Preferences => {
-            let palette = app.settings.palette();
-            let lines = vec![
-                Line::from(""),
-                Line::from(vec![
-                    Span::styled("Theme color theme: ", Style::default().fg(palette.muted)),
-                    Span::styled(
-                        app.settings.palette_name.label(),
-                        Style::default().fg(palette.text),
-                    ),
-                ]),
-            ];
+            let lines = vec![Line::from("")];
             Paragraph::new(lines)
         }
         SettingsSelection::Parameters => {
-            let palette = app.settings.palette();
             let lines = vec![
                 Line::from(""),
                 Line::from(vec![
@@ -2012,6 +1996,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 "Up/Down: panel  Tab/Right: content"
             };
             Paragraph::new(vec![
+                Line::from(""),
                 Line::from(format!("Version: {}", app.version())),
                 Line::from(""),
                 Line::from(Span::styled(
@@ -2064,6 +2049,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 )])
             };
             let mut lines = vec![
+                Line::from(""),
                 Line::from(Span::styled(
                     "Edit rider profile. Changes apply live.",
                     Style::default().fg(palette.muted),
@@ -2130,15 +2116,18 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             } else {
                 "NOT CONNECTED"
             };
-            let mut lines = vec![Line::from(vec![
-                Span::styled("Status: ", Style::default().fg(palette.muted)),
-                Span::styled(
-                    status_label,
-                    Style::default()
-                        .fg(status_color)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ])];
+            let mut lines = vec![
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled("Status: ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        status_label,
+                        Style::default()
+                            .fg(status_color)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                ]),
+            ];
             if connected {
                 lines.push(Line::from(vec![
                     Span::styled("Token:  ", Style::default().fg(palette.muted)),
@@ -2293,7 +2282,7 @@ fn devices_draw(frame: &mut Frame, area: Rect, app: &App) {
             palette.muted
         }));
 
-    let controls_block = Block::default()
+    let ctl_block = Block::default()
         .title(ctl_title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(if content_focused {
@@ -2303,7 +2292,7 @@ fn devices_draw(frame: &mut Frame, area: Rect, app: &App) {
         }));
 
     frame.render_widget(nav_block, sidebar_area);
-    frame.render_widget(controls_block, controls_area);
+    frame.render_widget(ctl_block, controls_area);
 
     let inner_sidebar = sidebar_area.inner(Margin {
         horizontal: 1,
@@ -2339,11 +2328,9 @@ fn devices_draw(frame: &mut Frame, area: Rect, app: &App) {
         get_item_style(selected, DevicesSelection::HRMs, sidebar_focused, &palette),
     )]));
 
-    // Render menu items directly onto the canvas frame
     frame.render_widget(trainertxt, trainers);
     frame.render_widget(hrmtxt, hrms);
 
-    // Draw actual content inside the Right Control Panel based on active selection
     let inner_controls_area = controls_area.inner(Margin {
         horizontal: 2,
         vertical: 1,
@@ -2562,17 +2549,15 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
     );
 }
 
-/// Drawing Multiplexer Function
+/// Main drawing function
 pub fn draw(frame: &mut Frame, app: &App) {
-    // Properly split the screen area into two horizontal sections
+    let full = frame.area();
+    let footer = footer(app.screen(), app);
     let [main_area, footer_area] =
         Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(frame.area());
 
-    // Render footer
-    let footer = footer(app.screen(), app);
     frame.render_widget(footer, footer_area);
 
-    // Render content
     match app.screen() {
         Screen::Main => main_draw(frame, main_area, app),
         Screen::Control => active_control_draw(frame, main_area, app),
@@ -2583,8 +2568,6 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::SessionDetail => session_detail_draw(frame, main_area, app),
     };
 
-    let full = frame.area();
-    // Update banner (Phase 14): silent notice, dismissible with Esc/u.
     if let Some(notice) = &app.update_notice {
         let palette = app.settings.palette();
         let banner_area = Rect {
@@ -2614,6 +2597,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     } else if app.confirm_quit {
         render_confirm_quit(frame, full);
     }
+
     if app.help_open {
         render_help(frame, full);
     }
