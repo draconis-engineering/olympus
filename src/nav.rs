@@ -129,10 +129,11 @@ pub enum SettingsSelection {
     System,
     User,
     Strava,
+    Credits,
 }
 
 impl SettingsSelection {
-    const ALL: [SettingsSelection; 7] = [
+    const ALL: [SettingsSelection; 8] = [
         SettingsSelection::Appearance,
         SettingsSelection::Preferences,
         SettingsSelection::Parameters,
@@ -140,6 +141,7 @@ impl SettingsSelection {
         SettingsSelection::System,
         SettingsSelection::User,
         SettingsSelection::Strava,
+        SettingsSelection::Credits,
     ];
 
     pub fn next(&mut self) {

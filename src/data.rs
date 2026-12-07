@@ -16,6 +16,10 @@
 * along with this program.  If not, see http://www.gnu.org/licenses.
 */
 
+use super::color::PaletteName;
+use super::erg;
+use super::math::{best_rolling_mean, intensity_factor, normalized_power, tss};
+
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -152,7 +156,7 @@ pub const SETTINGS_PATH: &str = "data/user/settings.json";
 /// Rider-facing application settings persisted across launches.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
-    pub palette: crate::color::PaletteName,
+    pub palette: PaletteName,
     /// Wheel circumference in metres, used to convert wheel revolutions
     /// to speed/distance. Default 2.096 m (700c × 23 mm).
     pub wheel_circumference_m: f32,
@@ -161,7 +165,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            palette: crate::color::PaletteName::default(),
+            palette: PaletteName::default(),
             wheel_circumference_m: 2.096,
         }
     }
@@ -483,13 +487,9 @@ pub fn compute_stats(
         total_secs += powers.len() as f64;
 
         // Power curve (best rolling average per window).
-        out.best_1m = out.best_1m.max(crate::math::best_rolling_mean(&powers, 60));
-        out.best_5m = out
-            .best_5m
-            .max(crate::math::best_rolling_mean(&powers, 300));
-        out.best_20m = out
-            .best_20m
-            .max(crate::math::best_rolling_mean(&powers, 1200));
+        out.best_1m = out.best_1m.max(best_rolling_mean(&powers, 60));
+        out.best_5m = out.best_5m.max(best_rolling_mean(&powers, 300));
+        out.best_20m = out.best_20m.max(best_rolling_mean(&powers, 1200));
 
         // TSS from NP + ride duration, then bucket by ISO week.
         if !powers.is_empty()
@@ -500,9 +500,9 @@ pub fn compute_stats(
             })
         {
             let raw: Vec<u64> = powers.iter().map(|&p| p as u64).collect();
-            let np = crate::math::normalized_power(&raw, 1.0);
-            let ifac = crate::math::intensity_factor(np, ftp as f64);
-            let tss = crate::math::tss(np, ifac, ftp as f64, powers.len() as f64);
+            let np = normalized_power(&raw, 1.0);
+            let ifac = intensity_factor(np, ftp as f64);
+            let tss = tss(np, ifac, ftp as f64, powers.len() as f64);
             out.weeks[idx].tss += tss;
         }
     }
@@ -557,9 +557,9 @@ pub fn list_workout_files(ftp: u16) -> Vec<WorkoutEntry> {
             .map(|e| e.eq_ignore_ascii_case("zwo"))
             .unwrap_or(false)
         {
-            crate::erg::parse_zwo_workout(&path, ftp)
+            erg::parse_zwo_workout(&path, ftp)
         } else {
-            crate::erg::load_erg_workout(&path)
+            erg::load_erg_workout(&path)
         };
         let (duration_seconds, tss) = match workout {
             Ok(w) => {

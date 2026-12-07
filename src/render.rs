@@ -18,8 +18,10 @@
 
 use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField};
 use super::color::{Palette, PaletteName};
+use super::data;
 use super::math::{coggan_pwr_model, olt_hr_model, zone2color};
 use super::nav::{DevicesSelection, Focus, MainSelection, SettingsSelection};
+use super::strava;
 use tui_big_text::{BigText, PixelSize};
 
 use ratatui::Frame;
@@ -1660,7 +1662,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     let focus = app.settings.focus;
 
     let [sidebar_area, controls_area] =
-        Layout::horizontal([Constraint::Percentage(25), Constraint::Percentage(75)]).areas(area);
+        Layout::horizontal([Constraint::Percentage(20), Constraint::Percentage(80)]).areas(area);
 
     let sidebar_focused = focus == Focus::Sidebar;
     let content_focused = focus == Focus::Content;
@@ -1673,6 +1675,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         SettingsSelection::System => " System ",
         SettingsSelection::User => " User ",
         SettingsSelection::Strava => " Strava ",
+        SettingsSelection::Credits => " Credits ",
     };
 
     let nav_block = Block::default()
@@ -1710,9 +1713,11 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         system,
         user,
         strava,
+        credits,
         _etc,
     ] = Layout::vertical([
         Constraint::Length(1),
+        Constraint::Length(3),
         Constraint::Length(3),
         Constraint::Length(3),
         Constraint::Length(3),
@@ -1724,7 +1729,8 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
     ])
     .areas(inner_sidebar);
 
-    let appeartxt = Paragraph::new(Line::from(vec![Span::styled(
+    // Must be some way to avoid using 100 lines for these labels
+    let appearance_label = Paragraph::new(Line::from(Span::styled(
         arrow(
             "Appearance".to_string(),
             *selected == SettingsSelection::Appearance,
@@ -1735,9 +1741,9 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             sidebar_focused,
             &palette,
         ),
-    )]));
+    )));
 
-    let preftxt = Paragraph::new(Line::from(vec![Span::styled(
+    let preferences_label = Paragraph::new(Line::from(Span::styled(
         arrow(
             "Preferences".to_string(),
             *selected == SettingsSelection::Preferences,
@@ -1748,9 +1754,9 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             sidebar_focused,
             &palette,
         ),
-    )]));
+    )));
 
-    let paramtxt = Paragraph::new(Line::from(vec![Span::styled(
+    let parameters_label = Paragraph::new(Line::from(Span::styled(
         arrow(
             "Parameters".to_string(),
             *selected == SettingsSelection::Parameters,
@@ -1761,9 +1767,9 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             sidebar_focused,
             &palette,
         ),
-    )]));
+    )));
 
-    let bttxt = Paragraph::new(Line::from(vec![Span::styled(
+    let bluetooth_label = Paragraph::new(Line::from(Span::styled(
         arrow(
             "Bluetooth".to_string(),
             *selected == SettingsSelection::Bluetooth,
@@ -1774,9 +1780,9 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             sidebar_focused,
             &palette,
         ),
-    )]));
+    )));
 
-    let systxt = Paragraph::new(Line::from(vec![Span::styled(
+    let system_label = Paragraph::new(Line::from(Span::styled(
         arrow("System".to_string(), *selected == SettingsSelection::System),
         get_item_style(
             selected,
@@ -1784,14 +1790,14 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             sidebar_focused,
             &palette,
         ),
-    )]));
+    )));
 
-    let usrtxt = Paragraph::new(Line::from(vec![Span::styled(
+    let user_label = Paragraph::new(Line::from(Span::styled(
         arrow("User".to_string(), *selected == SettingsSelection::User),
         get_item_style(selected, SettingsSelection::User, sidebar_focused, &palette),
-    )]));
+    )));
 
-    let stravatxt = Paragraph::new(Line::from(vec![Span::styled(
+    let strava_label = Paragraph::new(Line::from(Span::styled(
         arrow("Strava".to_string(), *selected == SettingsSelection::Strava),
         get_item_style(
             selected,
@@ -1799,18 +1805,30 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             sidebar_focused,
             &palette,
         ),
-    )]));
+    )));
 
-    // Render menu items directly onto the canvas frame
-    frame.render_widget(appeartxt, appearance);
-    frame.render_widget(preftxt, preferences);
-    frame.render_widget(paramtxt, parameters);
-    frame.render_widget(bttxt, bluetooth);
-    frame.render_widget(systxt, system);
-    frame.render_widget(usrtxt, user);
-    frame.render_widget(stravatxt, strava);
+    let credits_label = Paragraph::new(Line::from(Span::styled(
+        arrow(
+            "Credits".to_string(),
+            *selected == SettingsSelection::Credits,
+        ),
+        get_item_style(
+            selected,
+            SettingsSelection::Credits,
+            sidebar_focused,
+            &palette,
+        ),
+    )));
 
-    // Draw actual content inside the Right Control Panel based on active selection
+    frame.render_widget(appearance_label, appearance);
+    frame.render_widget(preferences_label, preferences);
+    frame.render_widget(parameters_label, parameters);
+    frame.render_widget(bluetooth_label, bluetooth);
+    frame.render_widget(system_label, system);
+    frame.render_widget(user_label, user);
+    frame.render_widget(strava_label, strava);
+    frame.render_widget(credits_label, credits);
+
     let inner_controls_area = controls_area.inner(Margin {
         horizontal: 2,
         vertical: 1,
@@ -1984,7 +2002,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(lines)
         }
         SettingsSelection::System => {
-            let queue_len = crate::strava::load_queue().len();
+            let queue_len = strava::load_queue().len();
             let strava_note = if queue_len > 0 {
                 format!("  Strava queue: {queue_len} pending upload(s)")
             } else {
@@ -2105,7 +2123,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         }
         SettingsSelection::Strava => {
             let connected = app.strava_connected;
-            let queue = crate::strava::load_queue();
+            let queue = strava::load_queue();
             let status_color = if connected {
                 palette.green
             } else {
@@ -2219,6 +2237,36 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                     .add_modifier(Modifier::DIM),
             )));
             Paragraph::new(lines)
+        }
+        SettingsSelection::Credits => {
+            let lines = vec![
+                Line::from(" "),
+                Line::from(vec![
+                    Span::styled(
+                        " OLYMPUS ",
+                        Style::default()
+                            .fg(palette.accent)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(" - ", Style::default().fg(palette.secondary)),
+                    Span::styled(
+                        " The free Triathlon Ecosystem ",
+                        Style::default().fg(palette.subtext),
+                    ),
+                ]),
+                Line::from(" "),
+                Line::from(Span::styled(" ----- ", Style::default().fg(palette.muted))),
+                Line::from(" "),
+                Line::from(Span::styled(
+                    " Copyright (C) 2026 - Simon Stordal Amundgård ",
+                    Style::default().fg(palette.text),
+                )),
+                Line::from(Span::styled(
+                    "Draconis Engineering",
+                    Style::default().fg(palette.subtext),
+                )),
+            ];
+            Paragraph::new(lines).alignment(Alignment::Center)
         }
     };
 
@@ -2433,7 +2481,7 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
     let secondary = palette.secondary;
     let green = palette.green;
 
-    let summary: &crate::data::StatsSummary = &app.stats.summary;
+    let summary: &data::StatsSummary = &app.stats.summary;
 
     let [l, vol_area] =
         Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)])
