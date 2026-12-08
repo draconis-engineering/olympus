@@ -234,6 +234,9 @@ pub const HR_HISTORY_CAPACITY: usize = 300;
 pub const RPM_HISTORY_CAPACITY: usize = 300;
 pub const VEL_HISTORY_CAPACITY: usize = 300;
 
+/// Number of rows shown in the Settings → Preferences panel.
+pub const PREFERENCES_COUNT: usize = 3;
+
 /// Which list is active in the Database screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DatabaseTab {
@@ -353,6 +356,14 @@ pub struct SettingsState {
     pub palette_name: crate::color::PaletteName,
     /// Wheel circumference in metres for speed/distance calc from wheel revs.
     pub wheel_circumference_m: f32,
+    /// Watts added / removed by the Control panel's ERG nudge keys.
+    pub erg_step_w: u16,
+    /// Upload saved rides to Strava automatically while connected.
+    pub auto_upload_strava: bool,
+    /// Ask for confirmation before quitting.
+    pub confirm_quit: bool,
+    /// Highlighted row in the Preferences panel.
+    pub pref_cursor: usize,
 }
 impl Default for SettingsState {
     fn default() -> Self {
@@ -364,6 +375,10 @@ impl Default for SettingsState {
             focus: crate::nav::Focus::default(),
             palette_name: crate::color::PaletteName::default(),
             wheel_circumference_m: 2.096,
+            erg_step_w: 5,
+            auto_upload_strava: true,
+            confirm_quit: true,
+            pref_cursor: 0,
         }
     }
 }
@@ -371,6 +386,16 @@ impl SettingsState {
     /// Return the currently selected color theme as a resolved `Palette`.
     pub fn palette(&self) -> crate::color::Palette {
         self.palette_name.to_palette()
+    }
+    /// Snapshot the editable settings into the persisted struct.
+    pub fn to_settings(&self) -> crate::data::Settings {
+        crate::data::Settings {
+            palette: self.palette_name,
+            wheel_circumference_m: self.wheel_circumference_m,
+            erg_step_w: self.erg_step_w,
+            auto_upload_strava: self.auto_upload_strava,
+            confirm_quit: self.confirm_quit,
+        }
     }
     /// Draw the current value of a profile field into the editor buffer when
     /// editing starts.
@@ -453,6 +478,10 @@ pub struct App {
     pub trainer_name: String,
     /// Display name of the connected HR strap (empty when none).
     pub strap_name: String,
+    /// Peripherals seen during the most recent BLE scan (trainers + straps).
+    pub discovered_devices: Vec<crate::ble::DiscoveredDevice>,
+    /// A few most recent saved rides, for the main-menu overview.
+    pub recent_sessions: Vec<crate::data::StoredSession>,
     /// Set by the end-of-ride dialog so the main loop knows to persist or
     /// discard the recording. `Some(true)` = save, `Some(false)` = discard.
     pub pending_save: Option<bool>,
@@ -524,6 +553,9 @@ impl App {
             settings: SettingsState {
                 palette_name: settings_data.palette,
                 wheel_circumference_m: settings_data.wheel_circumference_m,
+                erg_step_w: settings_data.erg_step_w,
+                auto_upload_strava: settings_data.auto_upload_strava,
+                confirm_quit: settings_data.confirm_quit,
                 ..SettingsState::default()
             },
             confirm_quit: false,
@@ -531,6 +563,8 @@ impl App {
             ble: BleUiState::Idle,
             trainer_name: String::new(),
             strap_name: String::new(),
+            discovered_devices: Vec::new(),
+            recent_sessions: Vec::new(),
             pending_save: None,
             paused_seconds: 0,
             last_workout_name: None,
@@ -587,6 +621,12 @@ impl App {
     /// Persist the current rider profile back to JSON.
     pub fn save_profile(&self) -> Result<(), String> {
         crate::data::save_profile(&self.userdata.profile)
+    }
+
+    /// Persist every rider-facing setting (theme, wheel size, preferences) to
+    /// `data/user/settings.json` in one shot.
+    pub fn persist_settings(&self) -> Result<(), String> {
+        crate::data::save_settings(&self.settings.to_settings())
     }
     /// A short, style-appropriate Bluetooth status line: trainer name (or a
     /// placeholder) plus the current connection-state label.
@@ -1008,6 +1048,7 @@ impl App {
                         Action::Continue
                     }
                     MainSelection::Devices => {
+                        self.settings.focus = crate::nav::Focus::Sidebar;
                         self.screen = Screen::Devices;
                         Action::Continue
                     }
@@ -1017,8 +1058,12 @@ impl App {
                         Action::Continue
                     }
                     MainSelection::Quit => {
-                        self.confirm_quit = true;
-                        Action::Continue
+                        if self.settings.confirm_quit {
+                            self.confirm_quit = true;
+                            Action::Continue
+                        } else {
+                            Action::Quit
+                        }
                     }
                 },
                 _ => Action::Continue,
@@ -1208,55 +1253,60 @@ impl App {
                     }
                     _ => Action::Continue,
                 },
-                // Non-User panels: content is read-only, Enter still triggers action.
+                // Non-User panels: read-only panes plus their own controls.
                 _ => match key_code {
                     KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc => {
                         self.settings.focus = Focus::Sidebar;
                         Action::Continue
                     }
-                    // Appearance panel: Up/Down navigate sidebar, Enter saves.
+                    // Appearance panel: Up/Down cycle themes, Enter saves.
                     KeyCode::Enter if panel == SettingsSelection::Appearance => {
-                        let _ = crate::data::save_settings(&crate::data::Settings {
-                            palette: self.settings.palette_name,
-                            wheel_circumference_m: self.settings.wheel_circumference_m,
-                        });
+                        let _ = self.persist_settings();
                         Action::Continue
                     }
-                    KeyCode::Left if panel == SettingsSelection::Appearance => {
-                        self.settings.wheel_circumference_m =
-                            (self.settings.wheel_circumference_m - 0.05).max(1.0);
-                        let _ = crate::data::save_settings(&crate::data::Settings {
-                            palette: self.settings.palette_name,
-                            wheel_circumference_m: self.settings.wheel_circumference_m,
-                        });
+                    KeyCode::Up if panel == SettingsSelection::Appearance => {
+                        self.settings.palette_name = self.settings.palette_name.prev();
+                        let _ = self.persist_settings();
                         Action::Continue
                     }
-                    KeyCode::Right if panel == SettingsSelection::Appearance => {
-                        self.settings.wheel_circumference_m =
-                            (self.settings.wheel_circumference_m + 0.05).min(3.0);
-                        let _ = crate::data::save_settings(&crate::data::Settings {
-                            palette: self.settings.palette_name,
-                            wheel_circumference_m: self.settings.wheel_circumference_m,
-                        });
+                    KeyCode::Down if panel == SettingsSelection::Appearance => {
+                        self.settings.palette_name = self.settings.palette_name.next();
+                        let _ = self.persist_settings();
                         Action::Continue
                     }
-                    // Parameters panel: Left/Right adjust wheel circumference
+                    // Preferences panel: Up/Down pick a row, Left/Right (or
+                    // Enter) change it.
+                    KeyCode::Up if panel == SettingsSelection::Preferences => {
+                        let n = PREFERENCES_COUNT;
+                        self.settings.pref_cursor = (self.settings.pref_cursor + n - 1) % n;
+                        Action::Continue
+                    }
+                    KeyCode::Down if panel == SettingsSelection::Preferences => {
+                        self.settings.pref_cursor =
+                            (self.settings.pref_cursor + 1) % PREFERENCES_COUNT;
+                        Action::Continue
+                    }
+                    KeyCode::Left if panel == SettingsSelection::Preferences => {
+                        self.adjust_preference(-1);
+                        let _ = self.persist_settings();
+                        Action::Continue
+                    }
+                    KeyCode::Right | KeyCode::Enter if panel == SettingsSelection::Preferences => {
+                        self.adjust_preference(1);
+                        let _ = self.persist_settings();
+                        Action::Continue
+                    }
+                    // Parameters panel: Left/Right adjust wheel circumference.
                     KeyCode::Left if panel == SettingsSelection::Parameters => {
                         self.settings.wheel_circumference_m =
                             (self.settings.wheel_circumference_m - 0.05).max(1.0);
-                        let _ = crate::data::save_settings(&crate::data::Settings {
-                            palette: self.settings.palette_name,
-                            wheel_circumference_m: self.settings.wheel_circumference_m,
-                        });
+                        let _ = self.persist_settings();
                         Action::Continue
                     }
                     KeyCode::Right if panel == SettingsSelection::Parameters => {
                         self.settings.wheel_circumference_m =
                             (self.settings.wheel_circumference_m + 0.05).min(3.0);
-                        let _ = crate::data::save_settings(&crate::data::Settings {
-                            palette: self.settings.palette_name,
-                            wheel_circumference_m: self.settings.wheel_circumference_m,
-                        });
+                        let _ = self.persist_settings();
                         Action::Continue
                     }
                     KeyCode::Enter if panel == SettingsSelection::Bluetooth => Action::Scan,
@@ -1274,19 +1324,23 @@ impl App {
                         self.strava_connected = crate::strava::is_connected();
                         Action::Continue
                     }
-                    KeyCode::Up | KeyCode::Down => {
-                        // Allow panel cycling from content as well (keeps Up/Down useful
-                        // even when focus is on the right pane).
-                        if key_code == KeyCode::Up {
-                            self.selections.prev(self.screen);
-                        } else {
-                            self.selections.next(self.screen);
-                        }
-                        Action::Continue
-                    }
                     _ => Action::Continue,
                 },
             }
+        }
+    }
+
+    /// Adjust the preference under `pref_cursor` by `dir` (-1 / +1). Numeric
+    /// rows step, boolean rows toggle.
+    fn adjust_preference(&mut self, dir: i16) {
+        match self.settings.pref_cursor {
+            0 => {
+                let step = self.settings.erg_step_w as i16 + dir;
+                self.settings.erg_step_w = step.clamp(1, 25) as u16;
+            }
+            1 => self.settings.auto_upload_strava = !self.settings.auto_upload_strava,
+            2 => self.settings.confirm_quit = !self.settings.confirm_quit,
+            _ => {}
         }
     }
 
@@ -1369,6 +1423,41 @@ impl App {
         }
     }
 
+    /// Key handling for the Devices screen. Up/Down switch between the Trainer
+    /// and Heart-Rate-Monitor panels, Enter re-runs the Bluetooth scan (which
+    /// reconnects both slots), and Tab toggles which pane is highlighted.
+    fn handle_devices_key(&mut self, key_code: KeyCode) -> Action {
+        use super::nav::Focus;
+        match key_code {
+            KeyCode::Up => {
+                self.selections.prev(self.screen);
+                Action::Continue
+            }
+            KeyCode::Down => {
+                self.selections.next(self.screen);
+                Action::Continue
+            }
+            KeyCode::Tab | KeyCode::Left | KeyCode::Right => {
+                self.settings.focus = match self.settings.focus {
+                    Focus::Sidebar => Focus::Content,
+                    Focus::Content => Focus::Sidebar,
+                };
+                Action::Continue
+            }
+            KeyCode::Enter => Action::Scan,
+            KeyCode::Char('r') | KeyCode::Char('R') => Action::Scan,
+            KeyCode::Esc => {
+                if self.settings.focus == Focus::Content {
+                    self.settings.focus = Focus::Sidebar;
+                } else {
+                    self.screen = Screen::Main;
+                }
+                Action::Continue
+            }
+            _ => Action::Continue,
+        }
+    }
+
     /// Key handling for the Control panel while a ride is in progress:
     /// Space toggles pause/resume on a live ride and starts a fresh ride from
     /// the idle panel; `q` opens the end-of-ride summary, `+/-` nudges ERG by
@@ -1389,11 +1478,13 @@ impl App {
                 Action::Continue
             }
             KeyCode::Char('+') | KeyCode::Char('=') => {
-                self.nudge_target(5);
+                let step = self.settings.erg_step_w as i16;
+                self.nudge_target(step);
                 Action::Continue
             }
             KeyCode::Char('-') | KeyCode::Char('_') => {
-                self.nudge_target(-5);
+                let step = self.settings.erg_step_w as i16;
+                self.nudge_target(-step);
                 Action::Continue
             }
             KeyCode::Char('n') | KeyCode::Char('N') => {
@@ -1511,6 +1602,11 @@ impl App {
                 self.screen = Screen::Settings;
                 return Action::Continue;
             }
+            KeyCode::Char('b') | KeyCode::Char('B') => {
+                self.settings.focus = crate::nav::Focus::Sidebar;
+                self.screen = Screen::Devices;
+                return Action::Continue;
+            }
             KeyCode::Char('?') => {
                 self.help_open = true;
                 return Action::Continue;
@@ -1520,6 +1616,7 @@ impl App {
 
         match self.screen {
             Screen::Settings => self.handle_settings_key(key_code),
+            Screen::Devices => self.handle_devices_key(key_code),
             Screen::Database => self.handle_database_key(key_code),
             Screen::Control => self.handle_control_key(key_code),
             Screen::SessionDetail => self.handle_session_detail_key(key_code),
@@ -2355,5 +2452,191 @@ mod tests {
         terminal
             .draw(|frame| crate::render::draw(frame, &app))
             .expect("control panel should render");
+    }
+
+    #[test]
+    fn settings_state_roundtrips_preferences() {
+        let mut st = SettingsState::default();
+        assert_eq!(st.erg_step_w, 5);
+        assert!(st.auto_upload_strava);
+        assert!(st.confirm_quit);
+
+        st.palette_name = crate::color::PaletteName::Nord;
+        st.wheel_circumference_m = 1.75;
+        st.erg_step_w = 10;
+        st.auto_upload_strava = false;
+        st.confirm_quit = false;
+
+        let s = st.to_settings();
+        assert_eq!(s.palette, crate::color::PaletteName::Nord);
+        assert!((s.wheel_circumference_m - 1.75).abs() < 1e-6);
+        assert_eq!(s.erg_step_w, 10);
+        assert!(!s.auto_upload_strava);
+        assert!(!s.confirm_quit);
+    }
+
+    #[test]
+    fn adjust_preference_steps_and_toggles() {
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.settings.erg_step_w = 5;
+        app.settings.pref_cursor = 0;
+
+        app.adjust_preference(1);
+        assert_eq!(app.settings.erg_step_w, 6);
+        app.adjust_preference(-1);
+        assert_eq!(app.settings.erg_step_w, 5);
+
+        // Clamps at the documented 1..=25 W range.
+        app.settings.erg_step_w = 25;
+        app.adjust_preference(1);
+        assert_eq!(app.settings.erg_step_w, 25);
+        app.settings.erg_step_w = 1;
+        app.adjust_preference(-1);
+        assert_eq!(app.settings.erg_step_w, 1);
+
+        app.settings.pref_cursor = 1;
+        app.settings.auto_upload_strava = true;
+        app.adjust_preference(1);
+        assert!(!app.settings.auto_upload_strava);
+
+        app.settings.pref_cursor = 2;
+        app.settings.confirm_quit = true;
+        app.adjust_preference(1);
+        assert!(!app.settings.confirm_quit);
+    }
+
+    #[test]
+    fn erg_nudge_uses_configured_step() {
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.screen = Screen::Control;
+        app.settings.erg_step_w = 10;
+        app.livedata.target_pwr = 100;
+
+        app.handle_key_press(KeyCode::Char('+'));
+        assert_eq!(app.livedata.target_pwr, 110);
+        app.handle_key_press(KeyCode::Char('-'));
+        assert_eq!(app.livedata.target_pwr, 100);
+    }
+
+    #[test]
+    fn quit_confirmation_respects_preference() {
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.screen = Screen::Main;
+        for _ in 0..6 {
+            app.handle_key_press(KeyCode::Down);
+        }
+        assert_eq!(*app.selections().main(), MainSelection::Quit);
+
+        // Preference on: quitting opens the confirm dialog instead of exiting.
+        app.settings.confirm_quit = true;
+        assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Continue);
+        assert!(app.confirm_quit);
+
+        // Preference off: quitting is immediate.
+        app.confirm_quit = false;
+        app.settings.confirm_quit = false;
+        assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Quit);
+    }
+
+    #[test]
+    fn devices_screen_keys() {
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.screen = Screen::Devices;
+        app.settings.focus = crate::nav::Focus::Sidebar;
+
+        // Up/Down switch between the Trainer and HRM panels.
+        app.handle_key_press(KeyCode::Down);
+        assert_eq!(
+            *app.selections().devices(),
+            crate::nav::DevicesSelection::HRMs
+        );
+        app.handle_key_press(KeyCode::Down);
+        assert_eq!(
+            *app.selections().devices(),
+            crate::nav::DevicesSelection::Trainers
+        );
+
+        // Enter asks the driver to re-scan.
+        assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Scan);
+
+        // Esc from the sidebar returns to Main.
+        app.handle_key_press(KeyCode::Esc);
+        assert_eq!(app.screen, Screen::Main);
+    }
+
+    #[test]
+    fn devices_and_preferences_render() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.screen = Screen::Devices;
+        app.discovered_devices = vec![
+            crate::ble::DiscoveredDevice {
+                name: "Tacx Flux S2".into(),
+                role: crate::ble::DeviceRole::Trainer,
+                address: "AA:BB:CC:DD:EE:01".into(),
+            },
+            crate::ble::DiscoveredDevice {
+                name: "Polar H10".into(),
+                role: crate::ble::DeviceRole::Strap,
+                address: "AA:BB:CC:DD:EE:02".into(),
+            },
+        ];
+        let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+        terminal
+            .draw(|frame| crate::render::draw(frame, &app))
+            .expect("devices screen should render");
+
+        // Settings -> Preferences (second sidebar entry).
+        app.screen = Screen::Settings;
+        app.settings.focus = crate::nav::Focus::Sidebar;
+        app.handle_key_press(KeyCode::Down);
+        terminal
+            .draw(|frame| crate::render::draw(frame, &app))
+            .expect("preferences panel should render");
+    }
+
+    #[test]
+    fn global_b_opens_devices() {
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.screen = Screen::Main;
+        app.handle_key_press(KeyCode::Char('b'));
+        assert_eq!(app.screen, Screen::Devices);
+    }
+
+    #[test]
+    fn system_panel_and_overlays_render_with_theme() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.settings.palette_name = crate::color::PaletteName::CatppuccinLatte;
+        let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+
+        // System is the fifth Settings sidebar entry (Appearance -> ... -> System).
+        app.screen = Screen::Settings;
+        app.settings.focus = crate::nav::Focus::Sidebar;
+        for _ in 0..4 {
+            app.handle_key_press(KeyCode::Down);
+        }
+        assert_eq!(
+            *app.selections().settings(),
+            crate::nav::SettingsSelection::System
+        );
+        terminal
+            .draw(|frame| crate::render::draw(frame, &app))
+            .expect("system panel should render");
+
+        // Overlays must honour the selected theme (no panic, correct app wiring).
+        app.help_open = true;
+        terminal
+            .draw(|frame| crate::render::draw(frame, &app))
+            .expect("help overlay should render");
+        app.help_open = false;
+        app.confirm_quit = true;
+        terminal
+            .draw(|frame| crate::render::draw(frame, &app))
+            .expect("quit dialog should render");
     }
 }

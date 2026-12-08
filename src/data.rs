@@ -154,12 +154,22 @@ pub fn save_profile(profile: &UserProfile) -> Result<(), String> {
 pub const SETTINGS_PATH: &str = "data/user/settings.json";
 
 /// Rider-facing application settings persisted across launches.
+///
+/// `#[serde(default)]` lets settings files written by older versions load
+/// cleanly: any field missing from disk falls back to [`Settings::default`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub palette: PaletteName,
     /// Wheel circumference in metres, used to convert wheel revolutions
     /// to speed/distance. Default 2.096 m (700c × 23 mm).
     pub wheel_circumference_m: f32,
+    /// Watts added / removed by the Control panel's `+` / `-` ERG nudge.
+    pub erg_step_w: u16,
+    /// Upload a saved ride to Strava automatically when connected.
+    pub auto_upload_strava: bool,
+    /// Ask for confirmation before quitting the app.
+    pub confirm_quit: bool,
 }
 
 impl Default for Settings {
@@ -167,6 +177,9 @@ impl Default for Settings {
         Self {
             palette: PaletteName::default(),
             wheel_circumference_m: 2.096,
+            erg_step_w: 5,
+            auto_upload_strava: true,
+            confirm_quit: true,
         }
     }
 }
@@ -668,5 +681,34 @@ mod tests {
         assert_eq!(stats.weeks.len(), 8);
         assert_eq!(stats.total_km, 0.0);
         assert_eq!(stats.best_1m, 0);
+    }
+
+    #[test]
+    fn legacy_settings_json_fills_new_fields() {
+        // A settings file written before the preferences existed.
+        let legacy = r#"{"palette":"Nord","wheel_circumference_m":1.4960005}"#;
+        let s: Settings = serde_json::from_str(legacy).unwrap();
+        assert_eq!(s.palette, PaletteName::Nord);
+        assert!((s.wheel_circumference_m - 1.4960005).abs() < 1e-6);
+        assert_eq!(s.erg_step_w, 5);
+        assert!(s.auto_upload_strava);
+        assert!(s.confirm_quit);
+    }
+
+    #[test]
+    fn settings_json_round_trips_preferences() {
+        let s = Settings {
+            palette: PaletteName::CatppuccinMacchiato,
+            wheel_circumference_m: 2.1,
+            erg_step_w: 10,
+            auto_upload_strava: false,
+            confirm_quit: false,
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.palette, PaletteName::CatppuccinMacchiato);
+        assert_eq!(back.erg_step_w, 10);
+        assert!(!back.auto_upload_strava);
+        assert!(!back.confirm_quit);
     }
 }

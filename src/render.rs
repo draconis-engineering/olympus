@@ -17,6 +17,7 @@
 */
 
 use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField};
+use super::ble::DeviceRole;
 use super::color::{Palette, PaletteName};
 use super::data;
 use super::math::{coggan_pwr_model, olt_hr_model, zone2color};
@@ -95,17 +96,17 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 }
 
 /// Draw the `?` keybind reference overlay.
-fn render_help(frame: &mut Frame, area: Rect) {
-    let palette = Palette::default();
+fn render_help(frame: &mut Frame, area: Rect, app: &App) {
+    let palette = app.settings.palette();
     let text = palette.text;
     let muted = palette.muted;
     let accent = palette.accent;
-    let popup = centered_rect(62, 84, area);
+    let popup = centered_rect(90, 90, area);
     frame.render_widget(Clear, popup);
     let key = |k: &str, d: &str| {
         Line::from(vec![
-            Span::styled(format!("{k:<17}"), Style::default().fg(text)),
-            Span::styled(format!("{d:>2}"), Style::default().fg(text)),
+            Span::styled(format!("{k:<16}"), Style::default().fg(text)),
+            Span::styled(d.to_string(), Style::default().fg(text)),
         ])
     };
     let section = |title: &str| {
@@ -115,58 +116,73 @@ fn render_help(frame: &mut Frame, area: Rect) {
         ))
     };
     let spacer = || Line::from(" ");
-    let lines = vec![
-        spacer(),
+
+    // Two columns so the reference fits typical 24-row terminals without
+    // clipping, and stays readable on wide ones.
+    let left = vec![
         section("Global"),
         key("m", "Main menu"),
-        key("c", "Control panel (idle until you start a ride)"),
-        key("d", "Database — workouts + session history"),
-        key("s", "Settings (Tab toggles focus)"),
+        key("c", "Control panel"),
+        key("d", "Database"),
+        key("s", "Settings"),
+        key("b", "Devices"),
         key("?", "close this help"),
-        spacer(),
-        section("Settings — Focus nav"),
-        key(
-            "Tab / Right",
-            "sidebar → content (focused pane gets Cyan border)",
-        ),
-        key("Shift+Tab / Left", "content → sidebar"),
-        key("Up / Down", "move in focused pane (panel or field)"),
-        key("Enter", "scan / disconnect / edit (focused pane)"),
         spacer(),
         section("Ride — Control panel"),
         key("Space / Enter", "pause / resume"),
-        key("Q", "finish ride — open summary"),
-        key("+ / -", "ERG target ±5 W"),
-        key("n / p", "next / previous interval step"),
+        key("Q", "finish ride — summary"),
+        key("+ / -", "ERG target ± step"),
+        key("n / p", "next / previous step"),
         key("e", "toggle ERG / hold"),
         spacer(),
         section("Ride summary"),
-        key("S / Y", "save session (.fit + history)"),
+        key("S / Y", "save session"),
         key("D / N", "discard session"),
         key("R / Esc", "resume ride"),
-        Line::from(""),
+    ];
+    let right = vec![
+        section("Settings — focus nav"),
+        key("Tab / Right", "sidebar → content"),
+        key("Shift+Tab / Left", "content → sidebar"),
+        key("Up / Down", "move in pane"),
+        key("Enter", "scan / edit / toggle"),
+        spacer(),
+        section("Settings — Preferences"),
+        key("Up / Down", "select row"),
+        key("Left / Right", "change value"),
+        spacer(),
+        section("Devices"),
+        key("Up / Down", "Trainer ↔ Heart rate"),
+        key("Tab / Left / Right", "toggle focus"),
+        key("Enter / r", "re-scan"),
+        key("Esc", "back to Main"),
+        spacer(),
         Line::from(Span::styled(
-            "Stats are recomputed from saved rides; accept an FTP suggestion from the summary to keep zones fresh.",
+            "Stats recompute from saved rides; accept an FTP suggestion from the summary to keep zones fresh.",
             Style::default().fg(muted),
         )),
     ];
-    frame.render_widget(
-        Paragraph::new(lines)
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded)
-                    .title(" Keybinds ")
-                    .border_style(Style::default().fg(accent)),
-            )
-            .alignment(Alignment::Left),
-        popup,
-    );
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .title(" Keybinds ")
+        .border_style(Style::default().fg(accent));
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+    let inner = inner.inner(Margin {
+        horizontal: 2,
+        vertical: 1,
+    });
+    let [left_area, right_area] =
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(inner);
+    frame.render_widget(Paragraph::new(left), left_area);
+    frame.render_widget(Paragraph::new(right), right_area);
 }
 
 /// Draw the "are you sure you want to quit?" confirmation dialog.
-fn render_confirm_quit(frame: &mut Frame, area: Rect) {
-    let palette = Palette::default();
+fn render_confirm_quit(frame: &mut Frame, area: Rect, app: &App) {
+    let palette = app.settings.palette();
     let text = palette.text;
     let muted = palette.muted;
     let accent_red = palette.red;
@@ -620,6 +636,36 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         ])
         .alignment(Alignment::Center),
     ];
+    let mut info_lines = info_lines;
+    if !app.recent_sessions.is_empty() {
+        info_lines.push(Line::from(""));
+        info_lines.push(
+            Line::from(Span::styled(
+                "Recent rides",
+                Style::default()
+                    .fg(accent_blue)
+                    .add_modifier(Modifier::BOLD),
+            ))
+            .alignment(Alignment::Center),
+        );
+        for s in app.recent_sessions.iter().take(3) {
+            let when: String = s.recorded_at.chars().take(16).collect();
+            info_lines.push(
+                Line::from(vec![
+                    Span::styled(format!("{when}  "), Style::default().fg(dim)),
+                    Span::styled(
+                        format!("{:.1} km  ", s.total_distance),
+                        Style::default().fg(palette.text),
+                    ),
+                    Span::styled(
+                        format!("{} W avg", s.avg_power),
+                        Style::default().fg(palette.magenta),
+                    ),
+                ])
+                .alignment(Alignment::Center),
+            );
+        }
+    }
     frame.render_widget(Paragraph::new(info_lines), info_area);
 
     // --- Keybind bar ---
@@ -1862,8 +1908,58 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(lines)
         }
         SettingsSelection::Preferences => {
-            let lines = vec![Line::from("")];
-            Paragraph::new(lines)
+            let st = &app.settings;
+            let row = |idx: usize, label: &str, value: String| -> Line<'_> {
+                let active = st.pref_cursor == idx;
+                let marker = if active { ">" } else { " " };
+                let display = format!("{marker} {label:<24}{value}");
+                let style = if active && content_focused {
+                    Style::default()
+                        .fg(palette.base)
+                        .bg(palette.accent)
+                        .add_modifier(Modifier::BOLD)
+                } else if active {
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(palette.subtext)
+                };
+                Line::from(Span::styled(display, style))
+            };
+            let on_off = |b: bool| if b { "on" } else { "off" }.to_string();
+            let hint = if content_focused {
+                "Up/Down: select   Left/Right/Enter: change   Tab/Esc: sidebar"
+            } else {
+                "Tab/Right: edit preferences"
+            };
+            Paragraph::new(vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Ride preferences. Changes apply and save immediately.",
+                    Style::default().fg(palette.muted),
+                )),
+                Line::from(""),
+                row(0, "ERG step (W)", format!("{}", st.erg_step_w)),
+                row(1, "Auto-upload to Strava", on_off(st.auto_upload_strava)),
+                row(2, "Confirm before quitting", on_off(st.confirm_quit)),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "ERG step is how many watts +/- nudges the target during a ride.",
+                    Style::default().fg(palette.subtext),
+                )),
+                Line::from(Span::styled(
+                    "Auto-upload pushes each saved ride to Strava (or queues it).",
+                    Style::default().fg(palette.subtext),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    hint,
+                    Style::default()
+                        .fg(palette.muted)
+                        .add_modifier(Modifier::DIM),
+                )),
+            ])
         }
         SettingsSelection::Parameters => {
             let lines = vec![
@@ -2003,25 +2099,95 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
         }
         SettingsSelection::System => {
             let queue_len = strava::load_queue().len();
-            let strava_note = if queue_len > 0 {
-                format!("  Strava queue: {queue_len} pending upload(s)")
+            let on_off = |b: bool| if b { "on" } else { "off" }.to_string();
+            let row = |label: &str, value: String, color: Color| -> Line<'_> {
+                Line::from(vec![
+                    Span::styled(format!("{label:<15}"), Style::default().fg(palette.muted)),
+                    Span::styled(value, Style::default().fg(color)),
+                ])
+            };
+            let heading = |title: &str| {
+                Line::from(Span::styled(
+                    title.to_string(),
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
+                ))
+            };
+            let strava_state = if app.strava_connected {
+                "connected"
             } else {
-                "  Strava queue: empty".to_string()
+                "not linked"
+            };
+            let update = if app.update_notice.is_some() {
+                "update available (see banner)".to_string()
+            } else {
+                "up to date / not checked".to_string()
             };
             let sys_hint = if content_focused {
-                "Tab/Left/Esc: sidebar  Up/Down: panel"
+                "Tab/Left/Esc: back to sidebar"
             } else {
-                "Up/Down: panel  Tab/Right: content"
+                "Up/Down: panel   Tab/Right: content"
             };
             Paragraph::new(vec![
                 Line::from(""),
-                Line::from(format!("Version: {}", app.version())),
+                heading("Build"),
+                row("Version", app.version().to_string(), palette.text),
+                row(
+                    "Theme",
+                    app.settings.palette_name.label().to_string(),
+                    palette.text,
+                ),
+                row("Update", update, palette.subtext),
                 Line::from(""),
+                heading("Ride defaults"),
+                row(
+                    "Wheel circ.",
+                    format!("{:.3} m", app.settings.wheel_circumference_m),
+                    palette.text,
+                ),
+                row(
+                    "ERG step",
+                    format!("{} W", app.settings.erg_step_w),
+                    palette.text,
+                ),
+                row(
+                    "Auto-upload",
+                    on_off(app.settings.auto_upload_strava),
+                    palette.text,
+                ),
+                row(
+                    "Quit confirm",
+                    on_off(app.settings.confirm_quit),
+                    palette.text,
+                ),
+                Line::from(""),
+                heading("Strava"),
+                row(
+                    "Status",
+                    strava_state.to_string(),
+                    if app.strava_connected {
+                        palette.green
+                    } else {
+                        palette.muted
+                    },
+                ),
+                row(
+                    "Queue",
+                    format!("{queue_len} pending upload(s)"),
+                    palette.muted,
+                ),
+                Line::from(""),
+                heading("Storage"),
                 Line::from(Span::styled(
-                    strava_note,
-                    Style::default().fg(palette.muted),
+                    "  data/olympus.db  ·  data/.fit/  ·  data/workouts/",
+                    Style::default().fg(palette.subtext),
                 )),
                 Line::from(""),
+                Line::from(Span::styled(
+                    "Edit defaults in Settings → Preferences and Parameters.",
+                    Style::default().fg(palette.subtext),
+                )),
                 Line::from(Span::styled(
                     sys_hint,
                     Style::default()
@@ -2384,9 +2550,200 @@ fn devices_draw(frame: &mut Frame, area: Rect, app: &App) {
         vertical: 1,
     });
 
+    let (conn_name, state) = app.connection();
+    let state_label = state.label().to_string();
+    let state_color = match &state {
+        BleUiState::Connected => palette.green,
+        BleUiState::Error(_) => palette.red,
+        BleUiState::Scanning | BleUiState::Connecting => palette.secondary,
+        _ => palette.muted,
+    };
+    let scan_note = match &state {
+        BleUiState::Idle => "Waiting to scan.",
+        BleUiState::Scanning => "Scanning for nearby trainers and straps...",
+        BleUiState::Connecting => "Found a device — connecting...",
+        BleUiState::Connected => "Ready to ride.",
+        BleUiState::Error(_) => "Scan failed — press Enter to retry.",
+    };
+    let hint = if content_focused {
+        "Enter/r: re-scan   Tab/Esc: sidebar   Up/Down: panel"
+    } else {
+        "Up/Down: panel   Tab: open content"
+    };
+    let status_line = |label: &str, value: String, color: Color| {
+        Line::from(vec![
+            Span::styled(format!("{label:<11}"), Style::default().fg(palette.muted)),
+            Span::styled(value, Style::default().fg(color)),
+        ])
+    };
+    let device_row = |d: &super::ble::DiscoveredDevice, connected: bool| -> Line<'_> {
+        let mut spans = vec![
+            Span::styled("  - ", Style::default().fg(palette.secondary)),
+            Span::styled(d.name.clone(), Style::default().fg(palette.text)),
+            Span::styled(
+                format!("  {}  {}", d.role.label(), d.address),
+                Style::default().fg(palette.muted),
+            ),
+        ];
+        if connected {
+            spans.push(Span::styled(
+                "  [CONNECTED]",
+                Style::default()
+                    .fg(palette.green)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        Line::from(spans)
+    };
+
     let content = match selected {
-        DevicesSelection::Trainers => Paragraph::new(vec![Line::from(" ")]),
-        DevicesSelection::HRMs => Paragraph::new(vec![Line::from(" ")]),
+        DevicesSelection::Trainers => {
+            let trainers: Vec<_> = app
+                .discovered_devices
+                .iter()
+                .filter(|d| d.role == DeviceRole::Trainer)
+                .collect();
+            let mut lines = vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Smart trainer (Fitness Machine Service / ERG control)",
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                status_line(
+                    "Trainer",
+                    if conn_name.is_empty() {
+                        "none".to_string()
+                    } else {
+                        conn_name.clone()
+                    },
+                    palette.text,
+                ),
+                status_line("Status", state_label.clone(), state_color),
+                Line::from(Span::styled(
+                    scan_note,
+                    Style::default().fg(palette.subtext),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Discovered trainers",
+                    Style::default()
+                        .fg(palette.text)
+                        .add_modifier(Modifier::BOLD),
+                )),
+            ];
+            if trainers.is_empty() {
+                lines.push(Line::from(Span::styled(
+                    "  none seen yet — press Enter to scan",
+                    Style::default().fg(palette.muted),
+                )));
+            } else {
+                for d in &trainers {
+                    let connected = !conn_name.is_empty() && d.name == conn_name;
+                    lines.push(device_row(d, connected));
+                }
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                "Olympus pairs the first trainer it finds and drives it with ERG.",
+                Style::default().fg(palette.subtext),
+            )));
+            lines.push(Line::from(Span::styled(
+                "Re-scanning drops the current trainer and searches again.",
+                Style::default().fg(palette.subtext),
+            )));
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                hint,
+                Style::default()
+                    .fg(palette.muted)
+                    .add_modifier(Modifier::DIM),
+            )));
+            Paragraph::new(lines)
+        }
+        DevicesSelection::HRMs => {
+            let straps: Vec<_> = app
+                .discovered_devices
+                .iter()
+                .filter(|d| d.role == DeviceRole::Strap)
+                .collect();
+            let mut lines = vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Heart-rate monitor (Bluetooth Heart Rate Service)",
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                status_line(
+                    "Strap",
+                    if app.strap_connected() {
+                        app.strap_name.clone()
+                    } else {
+                        "none".to_string()
+                    },
+                    palette.text,
+                ),
+                status_line(
+                    "Heart rate",
+                    if app.strap_connected() {
+                        format!("{} bpm (live)", app.livedata.crnt_hr)
+                    } else if conn_name.is_empty() {
+                        "no source".to_string()
+                    } else {
+                        "from trainer".to_string()
+                    },
+                    if app.strap_connected() {
+                        palette.green
+                    } else {
+                        palette.muted
+                    },
+                ),
+                status_line("Status", state_label.clone(), state_color),
+                Line::from(Span::styled(
+                    scan_note,
+                    Style::default().fg(palette.subtext),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Discovered heart-rate monitors",
+                    Style::default()
+                        .fg(palette.text)
+                        .add_modifier(Modifier::BOLD),
+                )),
+            ];
+            if straps.is_empty() {
+                lines.push(Line::from(Span::styled(
+                    "  none seen yet — press Enter to scan",
+                    Style::default().fg(palette.muted),
+                )));
+            } else {
+                for d in &straps {
+                    let connected = app.strap_connected() && d.name == app.strap_name;
+                    lines.push(device_row(d, connected));
+                }
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                "A strap pairs as a second device and takes over as the",
+                Style::default().fg(palette.subtext),
+            )));
+            lines.push(Line::from(Span::styled(
+                "authoritative heart-rate source when connected.",
+                Style::default().fg(palette.subtext),
+            )));
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                hint,
+                Style::default()
+                    .fg(palette.muted)
+                    .add_modifier(Modifier::DIM),
+            )));
+            Paragraph::new(lines)
+        }
     };
     frame.render_widget(content, inner_controls_area);
 }
@@ -2643,10 +3000,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     if app.ride == RideState::Summary {
         render_summary(frame, app, full);
     } else if app.confirm_quit {
-        render_confirm_quit(frame, full);
+        render_confirm_quit(frame, full, app);
     }
 
     if app.help_open {
-        render_help(frame, full);
+        render_help(frame, full, app);
     }
 }

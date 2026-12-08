@@ -47,13 +47,19 @@ While riding (Control panel):
 | Key               | Action                                        |
 | ----------------- | --------------------------------------------- |
 | `Space` / `Enter` | Pause / resume (clock and distance freeze)    |
-| `+` / `-`         | Nudge the ERG target up / down by 5 W         |
+| `+` / `-`         | Nudge the ERG target up / down (step set in Preferences) |
 | `e`               | Toggle auto-follow vs. hold the current watts |
 | `n` / `p`         | Skip / go back a workout step                 |
 | `Q`               | Finish ride → Save / Discard / Resume         |
 | `?`               | Keybind reference overlay                     |
 
+Global shortcuts (any screen): `m` Main · `c` Control · `d` Database · `s` Settings · `b` Devices · `?` help.
+
 Rider settings (name, weight, height, FTP, max HR) live in `data/user/profile.json` and are edited under **Settings → User**.
+
+App preferences live in `data/user/settings.json` and are edited under **Settings → Preferences**: ERG nudge step (1–25 W), automatic Strava upload, and the quit-confirmation prompt. Missing fields fall back to defaults, so older settings files keep working.
+
+**Devices** (`b`, or Main → Devices) lists the trainers and heart-rate straps found in the latest scan, shows which are connected, and re-scans with `Enter`/`r`. **Settings → System** summarises the build, active defaults, Strava queue, and data locations.
 
 ## Uploading a Ride
 
@@ -109,7 +115,7 @@ Olympus is split into a **UI loop** (renders the TUI) and an **async runtime** (
 └──────────────────────────┴──────────┘
 ```
 
-- **Storyboard / screens** — Main menu, Control (live ride), Database (workouts + session history), Settings, Stats — all in `src/render.rs`.
+- **Storyboard / screens** — Main menu, Control (live ride), Database (workouts + session history), Devices, Settings, Stats — all in `src/render.rs`.
 - **Ride engine & app state** — `src/app.rs` owns the ride lifecycle, live metrics, and the ERG scheduler.
 - **BLE driver** — `src/ble.rs` discovers, connects, and subscribes to trainer + HR strap, and ramps ERG targets smoothly.
 - **Workout parsing** — `src/erg.rs` reads `.zwo` (XML) and `.erg` (key-value) files and schedules interval targets.

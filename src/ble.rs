@@ -184,13 +184,37 @@ pub enum BleState {
 /// or strap slot as a stream that simply never yields.
 type NotificationStream = Pin<Box<dyn Stream<Item = ValueNotification> + Send>>;
 
-/// What a discovered peripheral can be used for. A trainer also often includes
-/// a Heart Rate service (so it can relay a chest strap), so FMS/CPS wins over
-/// HRM when both are advertised; a device advertising only HRM is a strap.
+/// What a discovered peripheral can be used for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SensorRole {
     Trainer,
     Strap,
+}
+
+/// User-facing role of a peripheral, reported to the Devices screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceRole {
+    Trainer,
+    Strap,
+}
+
+impl DeviceRole {
+    /// Human-readable label for the Devices list.
+    pub fn label(self) -> &'static str {
+        match self {
+            DeviceRole::Trainer => "Trainer",
+            DeviceRole::Strap => "Heart rate",
+        }
+    }
+}
+
+/// A peripheral seen during a scan. Reported to the UI so the Devices screen
+/// can list nearby trainers and straps even before (or without) connecting.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiscoveredDevice {
+    pub name: String,
+    pub role: DeviceRole,
+    pub address: String,
 }
 
 /// Classify a peripheral by its advertised GATT services (+ name heuristics for
@@ -231,6 +255,8 @@ pub struct BleDriver {
     /// Endpoint for the driver to report its connection state.
     pub state_rx: Receiver<BleState>,
     pub state_tx: Sender<BleState>,
+    /// Peripherals seen during the latest scan (trainers + HR straps).
+    pub devices_rx: Receiver<Vec<DiscoveredDevice>>,
 }
 
 /// Starts the BLE driver task. Returns a handle plus live channels.
@@ -238,11 +264,13 @@ pub fn start_driver(wheel_circumference_m: f32) -> BleDriver {
     let (tel_tx, tel_rx) = mpsc::channel(256);
     let (cmd_tx, cmd_rx) = mpsc::channel(32);
     let (state_tx, state_rx) = mpsc::channel(16);
+    let (dev_tx, dev_rx) = mpsc::channel(8);
 
     let task = tokio::spawn(driver_loop(
         tel_tx,
         cmd_rx,
         state_tx.clone(),
+        dev_tx,
         wheel_circumference_m,
     ));
 
@@ -252,6 +280,7 @@ pub fn start_driver(wheel_circumference_m: f32) -> BleDriver {
         cmd_tx,
         state_rx,
         state_tx,
+        devices_rx: dev_rx,
     }
 }
 
@@ -263,6 +292,7 @@ async fn driver_loop(
     tel_tx: Sender<Telemetry>,
     mut cmd_rx: Receiver<BleCommand>,
     state_tx: Sender<BleState>,
+    dev_tx: Sender<Vec<DiscoveredDevice>>,
     wheel_circumference_m: f32,
 ) {
     let state_send = |s: BleState| {
@@ -275,7 +305,7 @@ async fn driver_loop(
     // both until either disconnects, then start over.
     loop {
         state_send(BleState::Scanning);
-        let (trainer, strap) = match find_sensors().await {
+        let (trainer, strap) = match find_sensors(&dev_tx).await {
             Ok(found) => found,
             Err(e) => {
                 state_send(BleState::Error(format!("BLE error: {e}")));
@@ -509,8 +539,11 @@ async fn driver_loop(
 /// Discovery flow: find the first adapter, scan, and return the FTMS trainer
 /// (if any) plus an HR strap (if any), connected and ready for subscription.
 /// Returns `Ok((None, None))` when nothing useful was found so the caller can
-/// retry the scan later.
-async fn find_sensors() -> Result<(Option<Peripheral>, Option<Peripheral>), String> {
+/// retry the scan later. Every peripheral that classifies as a trainer or strap
+/// is reported to `dev_tx` so the Devices screen can list them.
+async fn find_sensors(
+    dev_tx: &Sender<Vec<DiscoveredDevice>>,
+) -> Result<(Option<Peripheral>, Option<Peripheral>), String> {
     let Ok(manager) = Manager::new().await else {
         return Err("failed to create BLE manager".into());
     };
@@ -543,9 +576,24 @@ async fn find_sensors() -> Result<(Option<Peripheral>, Option<Peripheral>), Stri
     // advertising only Heart Rate is the strap.
     let mut trainer: Option<Peripheral> = None;
     let mut strap: Option<Peripheral> = None;
+    let mut discovered: Vec<DiscoveredDevice> = Vec::new();
     for p in peripherals.into_iter() {
         if let Ok(Some(props)) = p.properties().await {
-            match classify(&props.services, props.local_name.as_deref()) {
+            let role = classify(&props.services, props.local_name.as_deref());
+            if let Some(role) = role {
+                discovered.push(DiscoveredDevice {
+                    name: props
+                        .local_name
+                        .clone()
+                        .unwrap_or_else(|| "Unnamed device".to_string()),
+                    role: match role {
+                        SensorRole::Trainer => DeviceRole::Trainer,
+                        SensorRole::Strap => DeviceRole::Strap,
+                    },
+                    address: p.address().to_string(),
+                });
+            }
+            match role {
                 Some(SensorRole::Trainer) if trainer.is_none() => trainer = Some(p.clone()),
                 Some(SensorRole::Strap) if strap.is_none() => strap = Some(p.clone()),
                 _ => {}
@@ -555,6 +603,9 @@ async fn find_sensors() -> Result<(Option<Peripheral>, Option<Peripheral>), Stri
             }
         }
     }
+
+    // Report what we saw even if we only connect to the first of each role.
+    let _ = dev_tx.try_send(discovered);
 
     central.stop_scan().await.ok();
 
@@ -708,10 +759,9 @@ fn parse_notification(
                 t.speed = wheel.speed_kmh(revs, event_time);
                 offset += 6;
             }
-            if flags & 0x0020 != 0 && b.len() >= offset + 6 {
-                let revs =
-                    u32::from_le_bytes([b[offset], b[offset + 1], b[offset + 2], b[offset + 3]]);
-                let event_time = u16::from_le_bytes([b[offset + 4], b[offset + 5]]);
+            if flags & 0x0020 != 0 && b.len() >= offset + 4 {
+                let revs = u16::from_le_bytes([b[offset], b[offset + 1]]) as u32;
+                let event_time = u16::from_le_bytes([b[offset + 2], b[offset + 3]]);
                 t.cadence = crank.cadence(revs, event_time);
             }
         }

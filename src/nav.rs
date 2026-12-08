@@ -188,13 +188,11 @@ pub enum StatsSelection {
 impl StatsSelection {
     const ALL: [StatsSelection; 2] = [StatsSelection::Overview, StatsSelection::Rides];
 
-    #[allow(dead_code)]
     pub fn next(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
     }
 
-    #[allow(dead_code)]
     pub fn prev(&mut self) {
         let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
         *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];

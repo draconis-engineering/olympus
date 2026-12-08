@@ -132,11 +132,13 @@ async fn main() -> io::Result<()> {
     app.refresh_strava();
 
     // Arriving with an existing session history turns off the new-rider
-    // onboarding hint on Main (it lives for a truly fresh install).
-    if let Ok(conn) = data::init_db(std::path::Path::new("data/olympus.db")) {
-        app.has_ride_history = data::list_sessions(&conn, 1)
-            .map(|s| !s.is_empty())
-            .unwrap_or(false);
+    // onboarding hint on Main (it lives for a truly fresh install). Also seed
+    // the Main overview with the most recent rides.
+    if let Ok(conn) = data::init_db(std::path::Path::new("data/olympus.db"))
+        && let Ok(recent) = data::list_sessions(&conn, 5)
+    {
+        app.has_ride_history = !recent.is_empty();
+        app.recent_sessions = recent;
     }
 
     // Retry any queued Strava uploads from a previous offline session.
@@ -180,6 +182,7 @@ async fn main() -> io::Result<()> {
         mut rx,
         cmd_tx,
         mut state_rx,
+        mut devices_rx,
         ..
     } = ble::start_driver(app.settings.wheel_circumference_m);
 
@@ -258,6 +261,11 @@ async fn main() -> io::Result<()> {
             app.update_notice = Some(msg);
         }
 
+        // Refresh the list of nearby trainers/straps whenever a scan finishes.
+        while let Ok(list) = devices_rx.try_recv() {
+            app.discovered_devices = list;
+        }
+
         // Process incoming telemetry as it arrives (avoids blocking the loop).
         // Telemetry is emitted per-characteristic, so any single sample may
         // carry only some fields (e.g. strap HR, or trainer power + cadence).
@@ -307,29 +315,44 @@ async fn main() -> io::Result<()> {
             // Stats aggregates changed too; recompute on next visit.
             app.stats.loaded = false;
 
+            // Refresh the Main overview with the newly saved ride.
+            if let Ok(conn) = data::init_db(std::path::Path::new("data/olympus.db"))
+                && let Ok(recent) = data::list_sessions(&conn, 5)
+            {
+                app.has_ride_history = !recent.is_empty();
+                app.recent_sessions = recent;
+            }
+
             // Strava auto-upload: on Save, push the FIT to Strava or queue
-            // for retry. Fire-and-forget so the UI stays snappy.
+            // for retry when the preference is on. Fire-and-forget so the UI
+            // stays snappy.
             if let Some(fit_path) = saved_path {
-                let activity_name = app
-                    .last_workout_name
-                    .clone()
-                    .unwrap_or_else(|| "Olympus Ride".to_string());
-                if strava::is_connected() {
-                    app.strava_status = Some("Uploading to Strava...".to_string());
+                if !app.settings.auto_upload_strava {
+                    app.strava_status = Some("FIT saved — Strava auto-upload is off.".to_string());
                 } else {
-                    // No token yet — queue for later; Settings → Strava explains.
-                    let _ = strava::enqueue_fit(&fit_path);
-                    app.strava_status =
-                        Some("FIT saved — Strava not connected (queued).".to_string());
-                }
-                let fit_path_clone = fit_path.clone();
-                tokio::spawn(async move {
-                    match strava::try_upload_or_queue(&fit_path_clone, Some(&activity_name)).await {
-                        Ok(true) => log::info!("strava: upload ok"),
-                        Ok(false) => log::info!("strava: queued for retry"),
-                        Err(e) => log::error!("strava: upload error: {e}"),
+                    let activity_name = app
+                        .last_workout_name
+                        .clone()
+                        .unwrap_or_else(|| "Olympus Ride".to_string());
+                    if strava::is_connected() {
+                        app.strava_status = Some("Uploading to Strava...".to_string());
+                    } else {
+                        // No token yet — queue for later; Settings → Strava explains.
+                        let _ = strava::enqueue_fit(&fit_path);
+                        app.strava_status =
+                            Some("FIT saved — Strava not connected (queued).".to_string());
                     }
-                });
+                    let fit_path_clone = fit_path.clone();
+                    tokio::spawn(async move {
+                        match strava::try_upload_or_queue(&fit_path_clone, Some(&activity_name))
+                            .await
+                        {
+                            Ok(true) => log::info!("strava: upload ok"),
+                            Ok(false) => log::info!("strava: queued for retry"),
+                            Err(e) => log::error!("strava: upload error: {e}"),
+                        }
+                    });
+                }
             }
         }
 

@@ -66,9 +66,9 @@ Today the entire ride lives in memory until you hit **Save**. A crash, power cut
 
 The rider profile (`data/user/profile.json`) currently holds username/weight/height/FTP/max_hr. Add a settings tab for physical / equipment constants:
 
-- [ ] `settings.json`: `wheel_circumference_m` (default 2.096), `crr`, `cda`, `drafting_factor`
-- [ ] `ble.rs` wheel speed uses `user_data.wheel_circumference_m` instead of hardcoded `2.096`
-- [ ] Settings → Parameters tab: list each parameter with +/- nudge, defaults documented
+- [x] `settings.json`: `wheel_circumference_m` (default 2.096) + preferences (`erg_step_w`, `auto_upload_strava`, `confirm_quit`); `crr`, `cda`, `drafting_factor` still TODO
+- [x] `ble.rs` wheel speed uses `user_data.wheel_circumference_m` instead of hardcoded `2.096`
+- [x] Settings → Parameters tab: list each parameter with +/- nudge, defaults documented (wheel circumference; ERG step in Preferences)
 
 ### Phase 15 — Training depth (workout creator, plans, adherence)
 
@@ -86,7 +86,12 @@ The rider profile (`data/user/profile.json`) currently holds username/weight/hei
 
 ### Phase 17 — Final polish
 
-- [ ] Color palette selector (Appearance tab in Settings — already scaffolded via `PaletteName` enum + `settings.json`)
+- [x] Color palette selector (Appearance tab in Settings — `PaletteName` enum + `settings.json`)
+- [x] Devices screen: live trainer/HR-strap status + discovered-device list with re-scan; global `b` shortcut
+- [x] Settings → Preferences wired to real behaviour (ERG step, Strava auto-upload, quit confirm)
+- [x] Help/quit overlays honour the selected theme; `?` reference is two-column and current (Devices, Preferences, configured ERG step)
+- [x] Settings → System summary (build, ride defaults, Strava queue, storage paths)
+- [ ] Big-ticket UI pass (next): main-menu/control-panel enrichment + layout
 - [ ] Customizable control panel layout (which big numbers show, in what order)
 - [ ] Speed/cadence sensor support (BLE CPS/CSC as fallback when trainer doesn't broadcast wheel revs)
 
