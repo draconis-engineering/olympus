@@ -153,6 +153,45 @@ pub fn save_profile(profile: &UserProfile) -> Result<(), String> {
 /// Path to the application settings JSON file, relative to the project data dir.
 pub const SETTINGS_PATH: &str = "data/user/settings.json";
 
+/// Presets for the live Control dashboard. Kept in `settings.json` so a rider
+/// can favour the metric they watch most without rebuilding the whole layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlLayout {
+    /// Power-focused dashboard with the big power panel on the left.
+    #[default]
+    PowerFocus,
+    /// Heart-rate-focused dashboard with the big HR panel on the left.
+    HrFocus,
+    /// Equal power / HR tiles with the compact stats row.
+    Balanced,
+}
+
+impl ControlLayout {
+    /// Stable label for the Preferences selector.
+    pub fn label(self) -> &'static str {
+        match self {
+            ControlLayout::PowerFocus => "Power focus",
+            ControlLayout::HrFocus => "HR focus",
+            ControlLayout::Balanced => "Balanced",
+        }
+    }
+
+    /// Next preset in display order (wraps).
+    pub fn next(self) -> Self {
+        match self {
+            ControlLayout::PowerFocus => ControlLayout::HrFocus,
+            ControlLayout::HrFocus => ControlLayout::Balanced,
+            ControlLayout::Balanced => ControlLayout::PowerFocus,
+        }
+    }
+
+    /// Previous preset in display order (wraps).
+    pub fn prev(self) -> Self {
+        self.next().next()
+    }
+}
+
 /// Rider-facing application settings persisted across launches.
 ///
 /// `#[serde(default)]` lets settings files written by older versions load
@@ -162,10 +201,12 @@ pub const SETTINGS_PATH: &str = "data/user/settings.json";
 pub struct Settings {
     pub palette: PaletteName,
     /// Wheel circumference in metres, used to convert wheel revolutions
-    /// to speed/distance. Default 2.096 m (700c × 23 mm).
+    /// to speed/distance. Default 2.096 m (700c x 23 mm).
     pub wheel_circumference_m: f32,
     /// Watts added / removed by the Control panel's `+` / `-` ERG nudge.
     pub erg_step_w: u16,
+    /// Live Control dashboard layout preset.
+    pub control_layout: ControlLayout,
     /// Upload a saved ride to Strava automatically when connected.
     pub auto_upload_strava: bool,
     /// Ask for confirmation before quitting the app.
@@ -178,6 +219,7 @@ impl Default for Settings {
             palette: PaletteName::default(),
             wheel_circumference_m: 2.096,
             erg_step_w: 5,
+            control_layout: ControlLayout::default(),
             auto_upload_strava: true,
             confirm_quit: true,
         }
@@ -603,6 +645,15 @@ pub fn list_workout_files(ftp: u16) -> Vec<WorkoutEntry> {
     entries
 }
 
+/// Placeholder "suggested for today" pick: the workout whose duration is
+/// closest to a 45-minute session. Deterministic, so the card does not jump
+/// between redraws; real planning/recovery-aware suggestions come later.
+pub fn suggested_workout(ftp: u16) -> Option<WorkoutEntry> {
+    list_workout_files(ftp)
+        .into_iter()
+        .min_by_key(|w| (w.duration_seconds as i64 - 2700).abs())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -701,6 +752,7 @@ mod tests {
             palette: PaletteName::CatppuccinMacchiato,
             wheel_circumference_m: 2.1,
             erg_step_w: 10,
+            control_layout: ControlLayout::HrFocus,
             auto_upload_strava: false,
             confirm_quit: false,
         };

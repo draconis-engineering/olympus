@@ -44,6 +44,7 @@ pub enum MainSelection {
     NewRide,
     Control,
     Workouts,
+    MakeWorkout,
     Settings,
     Devices,
     Stats,
@@ -52,10 +53,11 @@ pub enum MainSelection {
 
 impl MainSelection {
     /// All variants, in display order (first = top of the menu).
-    const ALL: [MainSelection; 7] = [
+    pub(crate) const ALL: [MainSelection; 8] = [
         MainSelection::NewRide,
         MainSelection::Control,
         MainSelection::Workouts,
+        MainSelection::MakeWorkout,
         MainSelection::Settings,
         MainSelection::Devices,
         MainSelection::Stats,
@@ -273,6 +275,8 @@ impl Selections {
             Screen::Settings => self.settings_select.next(),
             Screen::Devices => self.devices_select.next(),
             Screen::Stats => self.stats_select.next(),
+            // The builder manages its own row cursor in `App`.
+            Screen::MakeWorkout => {}
         }
     }
 
@@ -284,6 +288,7 @@ impl Selections {
             Screen::Settings => self.settings_select.prev(),
             Screen::Devices => self.devices_select.prev(),
             Screen::Stats => self.stats_select.prev(),
+            Screen::MakeWorkout => {}
         }
     }
 }

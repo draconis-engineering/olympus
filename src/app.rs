@@ -17,7 +17,7 @@
 */
 
 use super::data::UserProfile;
-use super::erg::Workout;
+use super::erg::{Workout, WorkoutStep};
 use super::math;
 use super::nav::{MainSelection, Selections};
 
@@ -176,6 +176,8 @@ pub enum Screen {
     Stats,
     /// Drill-down view of a single stored session (Phase 3).
     SessionDetail,
+    /// Table-based workout builder (Phase 17).
+    MakeWorkout,
 }
 
 #[derive(PartialEq, Debug)]
@@ -235,7 +237,7 @@ pub const RPM_HISTORY_CAPACITY: usize = 300;
 pub const VEL_HISTORY_CAPACITY: usize = 300;
 
 /// Number of rows shown in the Settings → Preferences panel.
-pub const PREFERENCES_COUNT: usize = 3;
+pub const PREFERENCES_COUNT: usize = 4;
 
 /// Which list is active in the Database screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -313,6 +315,150 @@ pub struct StatsState {
     pub loaded: bool,
 }
 
+/// One editable row in the Make Workout builder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuilderStep {
+    pub duration_secs: u32,
+    pub target_power: u16,
+}
+
+/// In-memory workout builder. Nothing is written to disk yet; `Enter` turns
+/// the rows into a [`Workout`] and starts a ride with it.
+pub struct WorkoutBuilder {
+    pub name: String,
+    pub steps: Vec<BuilderStep>,
+    /// Highlighted row in the step table.
+    pub selected: usize,
+    /// When true, printable keys edit `name_draft` instead of the table.
+    pub editing_name: bool,
+    pub name_draft: String,
+}
+
+impl Default for WorkoutBuilder {
+    fn default() -> Self {
+        Self::for_ftp(0)
+    }
+}
+
+impl WorkoutBuilder {
+    /// Seed a sensible warmup / effort / cooldown ramp at the rider's FTP.
+    pub fn for_ftp(ftp: u16) -> Self {
+        let base = if ftp == 0 { 150 } else { ftp };
+        let pct = |p: u32| ((base as u32 * p / 100).clamp(40, 1200)) as u16;
+        Self {
+            name: "New Workout".to_string(),
+            steps: vec![
+                BuilderStep {
+                    duration_secs: 300,
+                    target_power: pct(50),
+                },
+                BuilderStep {
+                    duration_secs: 300,
+                    target_power: pct(80),
+                },
+                BuilderStep {
+                    duration_secs: 300,
+                    target_power: pct(50),
+                },
+            ],
+            selected: 0,
+            editing_name: false,
+            name_draft: String::new(),
+        }
+    }
+
+    pub fn total_seconds(&self) -> u32 {
+        self.steps.iter().map(|s| s.duration_secs).sum()
+    }
+
+    /// Convert the table into the schedule the ride engine consumes.
+    pub fn to_workout(&self) -> Workout {
+        let mut steps = Vec::new();
+        let mut t = 0u32;
+        for step in &self.steps {
+            if step.duration_secs == 0 {
+                continue;
+            }
+            let end = t + step.duration_secs;
+            steps.push(WorkoutStep {
+                start_secs: t,
+                end_secs: end,
+                target_power: step.target_power,
+            });
+            t = end;
+        }
+        Workout {
+            name: Some(self.name.clone()),
+            total_seconds: t,
+            steps,
+            is_ramp_test: false,
+        }
+    }
+
+    pub fn move_cursor(&mut self, delta: isize) {
+        if self.steps.is_empty() {
+            self.selected = 0;
+            return;
+        }
+        let next = self.selected as isize + delta;
+        self.selected = next.clamp(0, self.steps.len() as isize - 1) as usize;
+    }
+
+    pub fn adjust_power(&mut self, delta: i16) {
+        if let Some(step) = self.steps.get_mut(self.selected) {
+            let next = i32::from(step.target_power) + i32::from(delta);
+            step.target_power = next.clamp(0, 1500) as u16;
+        }
+    }
+
+    pub fn adjust_duration(&mut self, delta_secs: i32) {
+        if let Some(step) = self.steps.get_mut(self.selected) {
+            let next = step.duration_secs as i64 + delta_secs as i64;
+            step.duration_secs = next.clamp(30, 7200) as u32;
+        }
+    }
+
+    /// Insert a copy of the selected row after it.
+    pub fn add_step(&mut self) {
+        let step = self
+            .steps
+            .get(self.selected)
+            .copied()
+            .unwrap_or(BuilderStep {
+                duration_secs: 300,
+                target_power: 100,
+            });
+        let at = (self.selected + 1).min(self.steps.len());
+        self.steps.insert(at, step);
+        self.selected = at;
+    }
+
+    /// Remove the selected row, always keeping at least one step.
+    pub fn remove_step(&mut self) {
+        if self.steps.len() <= 1 {
+            return;
+        }
+        let at = self.selected.min(self.steps.len() - 1);
+        self.steps.remove(at);
+        self.selected = at.min(self.steps.len() - 1);
+    }
+
+    pub fn begin_name_edit(&mut self) {
+        self.name_draft = self.name.clone();
+        self.editing_name = true;
+    }
+
+    pub fn commit_name_edit(&mut self) {
+        let trimmed = self.name_draft.trim();
+        self.name = if trimmed.is_empty() {
+            "New Workout".to_string()
+        } else {
+            trimmed.to_string()
+        };
+        self.editing_name = false;
+    }
+}
+
 /// Which rider profile field is being edited in the Settings screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsField {
@@ -358,6 +504,8 @@ pub struct SettingsState {
     pub wheel_circumference_m: f32,
     /// Watts added / removed by the Control panel's ERG nudge keys.
     pub erg_step_w: u16,
+    /// Live Control dashboard layout preset.
+    pub control_layout: crate::data::ControlLayout,
     /// Upload saved rides to Strava automatically while connected.
     pub auto_upload_strava: bool,
     /// Ask for confirmation before quitting.
@@ -376,6 +524,7 @@ impl Default for SettingsState {
             palette_name: crate::color::PaletteName::default(),
             wheel_circumference_m: 2.096,
             erg_step_w: 5,
+            control_layout: crate::data::ControlLayout::default(),
             auto_upload_strava: true,
             confirm_quit: true,
             pref_cursor: 0,
@@ -393,6 +542,7 @@ impl SettingsState {
             palette: self.palette_name,
             wheel_circumference_m: self.wheel_circumference_m,
             erg_step_w: self.erg_step_w,
+            control_layout: self.control_layout,
             auto_upload_strava: self.auto_upload_strava,
             confirm_quit: self.confirm_quit,
         }
@@ -513,6 +663,10 @@ pub struct App {
     pub strava_connected: bool,
     /// Update-check banner (Phase 14): "new release available — re-run installer".
     pub update_notice: Option<String>,
+    /// Table-based workout builder state (Make Workout screen).
+    pub make_workout: WorkoutBuilder,
+    /// Deterministic "suggested for today" workout for the Main screen card.
+    pub suggested_workout: Option<crate::data::WorkoutEntry>,
 }
 
 /// Deterministic FTP estimate for the end-of-ride summary prompt. The window
@@ -539,6 +693,8 @@ impl FTPEstimate {
 impl App {
     pub fn new(livedata: LiveData, userdata: UserData) -> Self {
         let settings_data = crate::data::load_settings();
+        let ftp = userdata.ftp();
+        let suggested_workout = crate::data::suggested_workout(ftp);
         Self {
             livedata,
             userdata,
@@ -554,6 +710,7 @@ impl App {
                 palette_name: settings_data.palette,
                 wheel_circumference_m: settings_data.wheel_circumference_m,
                 erg_step_w: settings_data.erg_step_w,
+                control_layout: settings_data.control_layout,
                 auto_upload_strava: settings_data.auto_upload_strava,
                 confirm_quit: settings_data.confirm_quit,
                 ..SettingsState::default()
@@ -577,6 +734,8 @@ impl App {
             strava_status: None,
             strava_connected: false,
             update_notice: None,
+            make_workout: WorkoutBuilder::for_ftp(ftp),
+            suggested_workout,
         }
     }
     pub fn screen(&self) -> Screen {
@@ -587,6 +746,12 @@ impl App {
     }
     pub fn userdata(&self) -> &UserData {
         &self.userdata
+    }
+    pub fn make_workout(&self) -> &WorkoutBuilder {
+        &self.make_workout
+    }
+    pub fn suggested_workout(&self) -> Option<&crate::data::WorkoutEntry> {
+        self.suggested_workout.as_ref()
     }
 
     /// Loads a workout schedule into the app. `None` clears it (free ride).
@@ -989,18 +1154,16 @@ impl App {
         self.stats.loaded = true;
     }
 
-    /// Load the currently highlighted workout into the ride and return whether
-    /// it succeeded (i.e. the ride can start).
-    pub fn start_selected_workout(&mut self) -> bool {
-        let Some(entry) = self.database.selected_workout() else {
-            return false;
-        };
-        let path = std::path::Path::new(&entry.path);
+    /// Load the workout at `path` into the ride and start it. Returns whether
+    /// the file parsed (a missing/bad file leaves the app on the current
+    /// screen instead of starting a phantom ride).
+    pub fn start_workout_path(&mut self, path: &str) -> bool {
+        let path_ref = std::path::Path::new(path);
         let ftp = self.userdata.ftp();
-        let workout = if entry.path.to_lowercase().ends_with(".zwo") {
-            crate::erg::parse_zwo_workout(path, ftp).ok()
+        let workout = if path.to_lowercase().ends_with(".zwo") {
+            crate::erg::parse_zwo_workout(path_ref, ftp).ok()
         } else {
-            crate::erg::load_erg_workout(path).ok()
+            crate::erg::load_erg_workout(path_ref).ok()
         };
         match workout {
             Some(w) => {
@@ -1011,6 +1174,24 @@ impl App {
             }
             None => false,
         }
+    }
+
+    /// Load the currently highlighted workout into the ride and return whether
+    /// it succeeded (i.e. the ride can start).
+    pub fn start_selected_workout(&mut self) -> bool {
+        let Some(entry) = self.database.selected_workout() else {
+            return false;
+        };
+        let path = entry.path.clone();
+        self.start_workout_path(&path)
+    }
+
+    /// Start the Main-screen "suggested today" workout, if one was found.
+    pub fn start_suggested_workout(&mut self) -> bool {
+        let Some(entry) = self.suggested_workout.clone() else {
+            return false;
+        };
+        self.start_workout_path(&entry.path)
     }
 
     /// Arrow-key menu navigation plus Enter handling for the Main screen.
@@ -1039,6 +1220,10 @@ impl App {
                     MainSelection::Workouts => {
                         self.screen = Screen::Database;
                         self.load_database();
+                        Action::Continue
+                    }
+                    MainSelection::MakeWorkout => {
+                        self.screen = Screen::MakeWorkout;
                         Action::Continue
                     }
                     MainSelection::Settings => {
@@ -1123,6 +1308,91 @@ impl App {
         match key_code {
             KeyCode::Esc | KeyCode::Backspace | KeyCode::Enter => {
                 self.screen = Screen::Database;
+                Action::Continue
+            }
+            _ => Action::Continue,
+        }
+    }
+
+    /// Key handling for the Make Workout builder.
+    ///
+    /// `Up`/`Down` move through the step table, `Left`/`Right` shorten or
+    /// lengthen the selected step, `+`/`-` change its target power, `a` adds a
+    /// copy, `x`/`Delete` removes a row, `e` edits the name, and `Enter` starts
+    /// a ride with the built schedule. Nothing is saved to disk yet.
+    fn handle_make_workout_key(&mut self, key_code: KeyCode) -> Action {
+        if self.make_workout.editing_name {
+            return match key_code {
+                KeyCode::Char(c) => {
+                    if self.make_workout.name_draft.chars().count() < 40 {
+                        self.make_workout.name_draft.push(c);
+                    }
+                    Action::Continue
+                }
+                KeyCode::Backspace => {
+                    self.make_workout.name_draft.pop();
+                    Action::Continue
+                }
+                KeyCode::Enter => {
+                    self.make_workout.commit_name_edit();
+                    Action::Continue
+                }
+                KeyCode::Esc => {
+                    self.make_workout.editing_name = false;
+                    Action::Continue
+                }
+                _ => Action::Continue,
+            };
+        }
+
+        match key_code {
+            KeyCode::Esc => {
+                self.screen = Screen::Main;
+                Action::Continue
+            }
+            KeyCode::Up => {
+                self.make_workout.move_cursor(-1);
+                Action::Continue
+            }
+            KeyCode::Down => {
+                self.make_workout.move_cursor(1);
+                Action::Continue
+            }
+            KeyCode::Left => {
+                self.make_workout.adjust_duration(-30);
+                Action::Continue
+            }
+            KeyCode::Right => {
+                self.make_workout.adjust_duration(30);
+                Action::Continue
+            }
+            KeyCode::Char('+') | KeyCode::Char('=') => {
+                self.make_workout
+                    .adjust_power(self.settings.erg_step_w as i16);
+                Action::Continue
+            }
+            KeyCode::Char('-') | KeyCode::Char('_') => {
+                self.make_workout
+                    .adjust_power(-(self.settings.erg_step_w as i16));
+                Action::Continue
+            }
+            KeyCode::Char('a') | KeyCode::Char('A') => {
+                self.make_workout.add_step();
+                Action::Continue
+            }
+            KeyCode::Char('x') | KeyCode::Char('X') | KeyCode::Delete => {
+                self.make_workout.remove_step();
+                Action::Continue
+            }
+            KeyCode::Char('e') | KeyCode::Char('E') => {
+                self.make_workout.begin_name_edit();
+                Action::Continue
+            }
+            KeyCode::Enter => {
+                let workout = self.make_workout.to_workout();
+                self.set_workout(Some(workout));
+                self.reset_ride();
+                self.start_ride(false);
                 Action::Continue
             }
             _ => Action::Continue,
@@ -1338,8 +1608,15 @@ impl App {
                 let step = self.settings.erg_step_w as i16 + dir;
                 self.settings.erg_step_w = step.clamp(1, 25) as u16;
             }
-            1 => self.settings.auto_upload_strava = !self.settings.auto_upload_strava,
-            2 => self.settings.confirm_quit = !self.settings.confirm_quit,
+            1 => {
+                self.settings.control_layout = if dir >= 0 {
+                    self.settings.control_layout.next()
+                } else {
+                    self.settings.control_layout.prev()
+                };
+            }
+            2 => self.settings.auto_upload_strava = !self.settings.auto_upload_strava,
+            3 => self.settings.confirm_quit = !self.settings.confirm_quit,
             _ => {}
         }
     }
@@ -1580,6 +1857,12 @@ impl App {
             return self.handle_summary_key(key_code);
         }
 
+        // While editing the Make Workout name, printable keys belong to the
+        // text buffer instead of the global single-key shortcuts.
+        if self.screen == Screen::MakeWorkout && self.make_workout.editing_name {
+            return self.handle_make_workout_key(key_code);
+        }
+
         // Global screen shortcuts.
         match key_code {
             KeyCode::Char('m') | KeyCode::Char('M') => {
@@ -1607,6 +1890,14 @@ impl App {
                 self.screen = Screen::Devices;
                 return Action::Continue;
             }
+            KeyCode::Char('w') | KeyCode::Char('W') => {
+                self.screen = Screen::MakeWorkout;
+                return Action::Continue;
+            }
+            KeyCode::Char('g') | KeyCode::Char('G') if self.screen == Screen::Main => {
+                self.start_suggested_workout();
+                return Action::Continue;
+            }
             KeyCode::Char('?') => {
                 self.help_open = true;
                 return Action::Continue;
@@ -1620,6 +1911,7 @@ impl App {
             Screen::Database => self.handle_database_key(key_code),
             Screen::Control => self.handle_control_key(key_code),
             Screen::SessionDetail => self.handle_session_detail_key(key_code),
+            Screen::MakeWorkout => self.handle_make_workout_key(key_code),
             _ => self.handle_nav_key(key_code),
         }
     }
@@ -1867,6 +2159,84 @@ mod tests {
     }
 
     #[test]
+    fn make_workout_screen_renders() {
+        smoke_render(Screen::MakeWorkout, 80, 24);
+        // The builder must also survive a cramped terminal.
+        smoke_render(Screen::MakeWorkout, 40, 15);
+    }
+
+    #[test]
+    fn workout_builder_seeds_and_edits() {
+        let mut builder = WorkoutBuilder::for_ftp(200);
+        assert_eq!(builder.steps.len(), 3);
+        assert_eq!(builder.total_seconds(), 900);
+        assert!(builder.steps.iter().all(|s| s.target_power >= 40));
+
+        let workout = builder.to_workout();
+        assert_eq!(workout.total_seconds, 900);
+        assert_eq!(workout.steps.len(), 3);
+        assert_eq!(workout.steps[1].start_secs, 300);
+        assert_eq!(workout.steps[1].end_secs, 600);
+        assert_eq!(workout.steps[2].start_secs, 600);
+
+        builder.add_step();
+        assert_eq!(builder.steps.len(), 4);
+        for _ in 0..10 {
+            builder.remove_step();
+        }
+        assert_eq!(builder.steps.len(), 1, "builder keeps at least one step");
+
+        builder.adjust_duration(i32::MIN);
+        assert_eq!(builder.steps[0].duration_secs, 30);
+        builder.adjust_duration(i32::MAX);
+        assert_eq!(builder.steps[0].duration_secs, 7200);
+
+        builder.adjust_power(i16::MIN);
+        assert_eq!(builder.steps[0].target_power, 0);
+        builder.adjust_power(i16::MAX);
+        assert_eq!(builder.steps[0].target_power, 1500);
+    }
+
+    #[test]
+    fn workout_builder_renames() {
+        let mut builder = WorkoutBuilder::for_ftp(0);
+        builder.begin_name_edit();
+        builder.name_draft = "  Threshold 4x8  ".to_string();
+        builder.commit_name_edit();
+        assert_eq!(builder.name, "Threshold 4x8");
+        assert!(!builder.editing_name);
+
+        builder.begin_name_edit();
+        builder.name_draft = "   ".to_string();
+        builder.commit_name_edit();
+        assert_eq!(builder.name, "New Workout");
+    }
+
+    #[test]
+    fn make_workout_keys_edit_selected_step() {
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.screen = Screen::MakeWorkout;
+        let start = app.make_workout().steps[0].target_power;
+
+        app.handle_make_workout_key(KeyCode::Char('+'));
+        let step = app.make_workout().steps[0].target_power;
+        assert_eq!(step, start + app.settings.erg_step_w);
+
+        app.handle_make_workout_key(KeyCode::Down);
+        assert_eq!(app.make_workout().selected, 1);
+        app.handle_make_workout_key(KeyCode::Right);
+        assert_eq!(app.make_workout().steps[1].duration_secs, 330);
+
+        app.handle_make_workout_key(KeyCode::Char('a'));
+        assert_eq!(app.make_workout().steps.len(), 4);
+        app.handle_make_workout_key(KeyCode::Delete);
+        assert_eq!(app.make_workout().steps.len(), 3);
+
+        app.handle_make_workout_key(KeyCode::Esc);
+        assert_eq!(app.screen, Screen::Main);
+    }
+
+    #[test]
     fn session_detail_screen_renders_empty() {
         // No detail loaded: the fallback placeholder must still render.
         smoke_render(Screen::SessionDetail, 80, 24);
@@ -1923,7 +2293,7 @@ mod tests {
     fn quit_confirmation_flow() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
         // Drive the Main menu down to "Quit" and press Enter.
-        for _ in 0..6 {
+        for _ in 0..(MainSelection::ALL.len() - 1) {
             app.handle_key_press(KeyCode::Down);
         }
         assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Continue);
@@ -1934,7 +2304,7 @@ mod tests {
 
         // 'n' / Esc dismiss and do NOT quit.
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        for _ in 0..6 {
+        for _ in 0..(MainSelection::ALL.len() - 1) {
             app.handle_key_press(KeyCode::Down);
         }
         app.handle_key_press(KeyCode::Enter);
@@ -2494,12 +2864,20 @@ mod tests {
         app.adjust_preference(-1);
         assert_eq!(app.settings.erg_step_w, 1);
 
+        // Control layout cycles.
         app.settings.pref_cursor = 1;
+        let before_layout = app.settings.control_layout;
+        app.adjust_preference(1);
+        assert_ne!(app.settings.control_layout, before_layout);
+        app.adjust_preference(-1);
+        assert_eq!(app.settings.control_layout, before_layout);
+
+        app.settings.pref_cursor = 2;
         app.settings.auto_upload_strava = true;
         app.adjust_preference(1);
         assert!(!app.settings.auto_upload_strava);
 
-        app.settings.pref_cursor = 2;
+        app.settings.pref_cursor = 3;
         app.settings.confirm_quit = true;
         app.adjust_preference(1);
         assert!(!app.settings.confirm_quit);
@@ -2522,7 +2900,7 @@ mod tests {
     fn quit_confirmation_respects_preference() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
         app.screen = Screen::Main;
-        for _ in 0..6 {
+        for _ in 0..(MainSelection::ALL.len() - 1) {
             app.handle_key_press(KeyCode::Down);
         }
         assert_eq!(*app.selections().main(), MainSelection::Quit);

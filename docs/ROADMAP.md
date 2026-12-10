@@ -72,7 +72,7 @@ The rider profile (`data/user/profile.json`) currently holds username/weight/hei
 
 ### Phase 15 — Training depth (workout creator, plans, adherence)
 
-- [ ] In-app workout creator (TUI editor → writes `data/workouts/name.zwo`)
+- [ ] In-app workout creator (✓ TUI table builder with FTP-zoned preview + live start; still TODO: write `data/workouts/name.zwo`)
 - [ ] Plans / weekly calendar reusing `samples` + TSS; `load`/`fatigue` schema columns → fitness/freshness chart
 - [ ] Interval-adherence score (Rouvy-execution style); power-curve history + season compare
 - [ ] Each sub-item ships with tests + doc checkbox (Phase 7 rule)
@@ -92,7 +92,7 @@ The rider profile (`data/user/profile.json`) currently holds username/weight/hei
 - [x] Help/quit overlays honour the selected theme; `?` reference is two-column and current (Devices, Preferences, configured ERG step)
 - [x] Settings → System summary (build, ride defaults, Strava queue, storage paths)
 - [ ] Big-ticket UI pass (next): main-menu/control-panel enrichment + layout
-- [ ] Customizable control panel layout (which big numbers show, in what order)
+- [x] Customizable control panel layout (power-focus / HR-focus / balanced presets; Preferences row 1)
 - [ ] Speed/cadence sensor support (BLE CPS/CSC as fallback when trainer doesn't broadcast wheel revs)
 
 ## Revision 2 - 2027 and beyond ->

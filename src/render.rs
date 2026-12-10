@@ -20,7 +20,7 @@ use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField}
 use super::ble::DeviceRole;
 use super::color::{Palette, PaletteName};
 use super::data;
-use super::math::{coggan_pwr_model, olt_hr_model, zone2color};
+use super::math::{coggan_pwr_model, zone2color};
 use super::nav::{DevicesSelection, Focus, MainSelection, SettingsSelection};
 use super::strava;
 use tui_big_text::{BigText, PixelSize};
@@ -126,6 +126,8 @@ fn render_help(frame: &mut Frame, area: Rect, app: &App) {
         key("d", "Database"),
         key("s", "Settings"),
         key("b", "Devices"),
+        key("w", "Make Workout"),
+        key("g", "start suggested (Main)"),
         key("?", "close this help"),
         spacer(),
         section("Ride — Control panel"),
@@ -226,7 +228,7 @@ fn render_confirm_quit(frame: &mut Frame, area: Rect, app: &App) {
 
 /// Draw the end-of-ride summary dialog (Save / Discard / Resume).
 fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
-    let d = app.livedata();
+    let d = &app.livedata;
     let h = d.elapsed_secs / 3600;
     let m = (d.elapsed_secs / 60) % 60;
     let s = d.elapsed_secs % 60;
@@ -364,7 +366,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
             ))
             .alignment(Alignment::Center),
             Line::from(Span::styled(
-                format!("Current FTP: {} W", app.userdata().profile.ftp),
+                format!("Current FTP: {} W", &app.userdata().profile.ftp),
                 Style::default().fg(muted),
             ))
             .alignment(Alignment::Center),
@@ -375,7 +377,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
             Line::from(Span::styled(
                 format!(
                     "[ Y ] Update FTP    [ N / Esc ] Keep {} W",
-                    app.userdata().profile.ftp
+                    &app.userdata().profile.ftp
                 ),
                 Style::default().fg(accent_yellow),
             ))
@@ -413,6 +415,7 @@ fn footer(current: Screen, app: &App) -> Paragraph<'_> {
     let setspan = Span::styled(" Settings", bold_hl);
     let devspan = Span::styled(" Devices", bold_hl);
     let statsspan = Span::styled(" Stats", bold_hl);
+    let makespan = Span::styled(" Make Workout", bold_hl);
     let userspan = Span::styled(app.user(), highlight);
 
     let current_page: Span<'_> = match current {
@@ -422,6 +425,7 @@ fn footer(current: Screen, app: &App) -> Paragraph<'_> {
         Screen::Settings => setspan,
         Screen::Devices => devspan,
         Screen::Stats => statsspan,
+        Screen::MakeWorkout => makespan,
         // A session drill-down is still "inside" the Database screen.
         Screen::SessionDetail => dbspan,
     };
@@ -438,7 +442,7 @@ fn footer(current: Screen, app: &App) -> Paragraph<'_> {
 
 /// Draws the main (home) screen of the application.
 fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
-    let livedata = app.livedata();
+    let livedata = &app.livedata;
     let userdata = app.userdata();
     let selected = app.selections().main();
     let (conn_name, conn_state) = app.connection();
@@ -471,6 +475,10 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(9), Constraint::Min(1)])
         .areas(content_area);
+    let [info_area, suggestion_area] = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(6)])
+        .areas(info_area);
 
     // --- Status bar ---
     let conn_style = match &conn_state {
@@ -550,6 +558,7 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         ("START NEW RIDE", MainSelection::NewRide),
         ("CONTROL PANEL", MainSelection::Control),
         ("WORKOUTS", MainSelection::Workouts),
+        ("MAKE WORKOUT", MainSelection::MakeWorkout),
         ("SETTINGS", MainSelection::Settings),
         ("DEVICES", MainSelection::Devices),
         ("STATS", MainSelection::Stats),
@@ -668,6 +677,56 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
     }
     frame.render_widget(Paragraph::new(info_lines), info_area);
 
+    // --- Suggested workout card (placeholder pick) ---
+    let suggestion_lines = match app.suggested_workout() {
+        Some(w) => {
+            let mm = w.duration_seconds / 60;
+            let ss = w.duration_seconds % 60;
+            vec![
+                Line::from(Span::styled(
+                    w.name.clone(),
+                    Style::default()
+                        .fg(palette.text)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(vec![
+                    Span::styled(format!("{mm:02}:{ss:02}"), Style::default().fg(dim)),
+                    Span::styled("   TSS ", Style::default().fg(dim)),
+                    Span::styled(
+                        format!("{:.0}", w.tss),
+                        Style::default().fg(palette.magenta),
+                    ),
+                ]),
+                Line::from(Span::styled(
+                    "[g] start  -  placeholder pick (closest to 45 min)",
+                    Style::default().fg(accent_blue),
+                )),
+            ]
+        }
+        None => vec![
+            Line::from(Span::styled(
+                "No workouts found",
+                Style::default()
+                    .fg(palette.text)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            Line::from(Span::styled(
+                "Drop a .zwo / .erg file in data/workouts/",
+                Style::default().fg(dim),
+            )),
+        ],
+    };
+    frame.render_widget(
+        Paragraph::new(suggestion_lines).block(
+            Block::default()
+                .title(" Suggested today ")
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .border_style(Style::default().fg(accent_blue)),
+        ),
+        suggestion_area,
+    );
+
     // --- Keybind bar ---
     let keybinds = Line::from(vec![
         Span::styled("↑/↓  pick   ", Style::default().fg(dim)),
@@ -685,6 +744,13 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled("  workouts   ", Style::default().fg(dim)),
+        Span::styled(
+            "w",
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("  builder   ", Style::default().fg(dim)),
         Span::styled(
             "s",
             Style::default()
@@ -784,6 +850,375 @@ fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 /// Draws the Control screen, showing the live dashboard or idle status.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MetricTile {
+    Power,
+    Hr,
+    Speed,
+}
+
+fn control_tile_order(layout: crate::data::ControlLayout) -> [MetricTile; 3] {
+    match layout {
+        crate::data::ControlLayout::PowerFocus => {
+            [MetricTile::Power, MetricTile::Hr, MetricTile::Speed]
+        }
+        crate::data::ControlLayout::HrFocus => {
+            [MetricTile::Hr, MetricTile::Power, MetricTile::Speed]
+        }
+        crate::data::ControlLayout::Balanced => {
+            [MetricTile::Power, MetricTile::Speed, MetricTile::Hr]
+        }
+    }
+}
+
+fn draw_power_tile(frame: &mut Frame, rect: Rect, app: &App, big: bool) {
+    let livedata = &app.livedata;
+    let userdata = app.userdata();
+    let palette = app.settings.palette();
+    let pwr_zone = coggan_pwr_model(livedata.crnt_pwr, userdata.profile.ftp);
+    let pwr_color = zone2color(pwr_zone);
+    let pwrblock = Block::default()
+        .title(" POWER ")
+        .borders(Borders::ALL)
+        .fg(pwr_color)
+        .border_type(BorderType::Rounded);
+    let inner = pwrblock.inner(rect);
+    frame.render_widget(pwrblock, rect);
+    if big {
+        let [header, main, graph, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(3),
+            Constraint::Length(2),
+        ])
+        .areas(inner);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw("ZONE "),
+                Span::styled(
+                    format!("{}", pwr_zone),
+                    Style::default().fg(pwr_color).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled("  /  ", Style::default().fg(palette.muted)),
+                Span::styled(
+                    format!("FTP {}W", userdata.profile.ftp),
+                    Style::default().fg(palette.muted),
+                ),
+            ])),
+            header,
+        );
+        let pwr_pixel = if main.height >= 6 {
+            PixelSize::Full
+        } else {
+            PixelSize::Quadrant
+        };
+        let pwr_big = BigText::builder()
+            .pixel_size(pwr_pixel)
+            .style(Style::default().fg(pwr_color))
+            .lines(vec![format!("{}", livedata.crnt_pwr).into()])
+            .build();
+        frame.render_widget(pwr_big, main);
+        let pwr_hist: Vec<f64> = app
+            .power_history()
+            .iter()
+            .copied()
+            .map(|x| x as f64)
+            .collect();
+        let pwr_hist_max = pwr_hist.iter().copied().fold(0.0, f64::max);
+        let pwr_max = (pwr_hist_max).max(userdata.profile.ftp as f64).max(10.0) * 1.1;
+        let pwr_points = tail_points(&pwr_hist, graph.width as usize, |v| v);
+        frame.render_widget(line_chart(&pwr_points, pwr_color, &palette, pwr_max), graph);
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::from(vec![
+                    Span::styled("TARGET ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        format!("{}W", livedata.target_pwr),
+                        Style::default()
+                            .fg(palette.yellow)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled("   MODE ", Style::default().fg(palette.muted)),
+                    Span::styled(
+                        if app.erg_override.is_some() {
+                            "HOLD"
+                        } else {
+                            "AUTO"
+                        },
+                        Style::default()
+                            .fg(if app.erg_override.is_some() {
+                                palette.yellow
+                            } else {
+                                palette.green
+                            })
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                ]),
+                Line::from(vec![
+                    Span::styled("AVG ", Style::default().fg(palette.muted)),
+                    Span::raw(format!("{}W", livedata.avg_pwr)),
+                    Span::styled("  MAX ", Style::default().fg(palette.muted)),
+                    Span::raw(format!("{}W", livedata.max_pwr)),
+                    Span::styled("  NP ", Style::default().fg(palette.muted)),
+                    Span::raw(format!("{}W", livedata.normalized_pwr as u32)),
+                ]),
+            ]),
+            footer,
+        );
+    } else {
+        let [value, graph, footer] = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Min(2),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    format!("{}", livedata.crnt_pwr),
+                    Style::default().fg(pwr_color).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" W", Style::default().fg(palette.muted)),
+                Span::styled(format!("  Z{}", pwr_zone), Style::default().fg(pwr_color)),
+            ]))
+            .alignment(Alignment::Center),
+            value,
+        );
+        let pwr_hist: Vec<f64> = app
+            .power_history()
+            .iter()
+            .copied()
+            .map(|x| x as f64)
+            .collect();
+        let pwr_hist_max = pwr_hist.iter().copied().fold(0.0, f64::max);
+        let pwr_max = (pwr_hist_max).max(userdata.profile.ftp as f64).max(10.0) * 1.1;
+        let pwr_points = tail_points(&pwr_hist, graph.width as usize, |v| v);
+        frame.render_widget(line_chart(&pwr_points, pwr_color, &palette, pwr_max), graph);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled("AVG ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{}W", livedata.avg_pwr)),
+                Span::styled("  MAX ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{}W", livedata.max_pwr)),
+            ]))
+            .alignment(Alignment::Center),
+            footer,
+        );
+    }
+}
+
+fn draw_hr_tile(frame: &mut Frame, rect: Rect, app: &App, big: bool) {
+    let livedata = &app.livedata;
+    let userdata = app.userdata();
+    let palette = app.settings.palette();
+    let hr_zone = crate::math::olt_hr_model(livedata.crnt_hr, userdata.profile.max_hr);
+    let hr_color = zone2color(hr_zone);
+    let hrblock = Block::default()
+        .title(" HEART RATE ")
+        .borders(Borders::ALL)
+        .fg(hr_color)
+        .border_type(BorderType::Rounded);
+    let inner = hrblock.inner(rect);
+    frame.render_widget(hrblock, rect);
+    if big {
+        let [header, main, graph, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(3),
+            Constraint::Length(2),
+        ])
+        .areas(inner);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw("ZONE "),
+                Span::styled(
+                    format!("{}", hr_zone),
+                    Style::default().fg(hr_color).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled("  /  ", Style::default().fg(palette.muted)),
+                Span::styled(
+                    format!("MAX {} BPM", userdata.profile.max_hr),
+                    Style::default().fg(palette.muted),
+                ),
+            ])),
+            header,
+        );
+        let px = if main.height >= 6 {
+            PixelSize::Full
+        } else {
+            PixelSize::Quadrant
+        };
+        let bigtxt = BigText::builder()
+            .pixel_size(px)
+            .style(Style::default().fg(hr_color))
+            .lines(vec![format!("{}", livedata.crnt_hr).into()])
+            .build();
+        frame.render_widget(bigtxt, main);
+        let hist: Vec<f64> = app.hr_history().map(|x| x as f64).collect();
+        let maxv = hist
+            .iter()
+            .copied()
+            .fold(0.0, f64::max)
+            .max(userdata.profile.max_hr as f64)
+            .max(10.0)
+            * 1.1;
+        let pts = tail_points(&hist, graph.width as usize, |v| v);
+        frame.render_widget(line_chart(&pts, hr_color, &palette, maxv), graph);
+        frame.render_widget(
+            Paragraph::new(vec![Line::from(vec![
+                Span::styled("AVG ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{} BPM", livedata.avg_hr)),
+                Span::styled("  MAX ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{} BPM", livedata.max_hr)),
+            ])]),
+            footer,
+        );
+    } else {
+        let [value, graph, footer] = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Min(2),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    format!("{}", livedata.crnt_hr),
+                    Style::default().fg(hr_color).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" BPM", Style::default().fg(palette.muted)),
+                Span::styled(format!("  Z{}", hr_zone), Style::default().fg(hr_color)),
+            ]))
+            .alignment(Alignment::Center),
+            value,
+        );
+        let hist: Vec<f64> = app.hr_history().map(|x| x as f64).collect();
+        let maxv = hist
+            .iter()
+            .copied()
+            .fold(0.0, f64::max)
+            .max(userdata.profile.max_hr as f64)
+            .max(10.0)
+            * 1.1;
+        let pts = tail_points(&hist, graph.width as usize, |v| v);
+        frame.render_widget(line_chart(&pts, hr_color, &palette, maxv), graph);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled("AVG ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{}", livedata.avg_hr)),
+                Span::styled("  MAX ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{}", livedata.max_hr)),
+            ]))
+            .alignment(Alignment::Center),
+            footer,
+        );
+    }
+}
+
+fn draw_speed_tile(frame: &mut Frame, rect: Rect, app: &App, big: bool) {
+    let livedata = &app.livedata;
+    let palette = app.settings.palette();
+    let block = Block::default()
+        .title(" SPEED ")
+        .borders(Borders::ALL)
+        .fg(palette.green)
+        .border_type(BorderType::Rounded);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    if big {
+        let [header, main, graph, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(3),
+            Constraint::Length(2),
+        ])
+        .areas(inner);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![Span::styled(
+                "KM/H",
+                Style::default().fg(palette.muted),
+            )])),
+            header,
+        );
+        let px = if main.height >= 6 {
+            PixelSize::Full
+        } else {
+            PixelSize::Quadrant
+        };
+        let bigtxt = BigText::builder()
+            .pixel_size(px)
+            .style(Style::default().fg(palette.green))
+            .lines(vec![format!("{:.1}", livedata.crnt_vel).into()])
+            .build();
+        frame.render_widget(bigtxt, main);
+        let hist: Vec<f64> = app
+            .vel_history()
+            .iter()
+            .copied()
+            .map(|x| x as f64)
+            .collect();
+        let maxv = hist.iter().copied().fold(0.0, f64::max).max(1.0) * 1.1;
+        let pts = tail_points(&hist, graph.width as usize, |v| v);
+        frame.render_widget(line_chart(&pts, palette.green, &palette, maxv), graph);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled("AVG ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{:.1}", livedata.avg_vel)),
+                Span::styled("  MAX ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{:.1}", livedata.max_vel)),
+            ])),
+            footer,
+        );
+    } else {
+        let [value, graph, footer] = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Min(2),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    format!("{:.1}", livedata.crnt_vel),
+                    Style::default()
+                        .fg(palette.green)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" KM/H", Style::default().fg(palette.muted)),
+            ]))
+            .alignment(Alignment::Center),
+            value,
+        );
+        let hist: Vec<f64> = app
+            .vel_history()
+            .iter()
+            .copied()
+            .map(|x| x as f64)
+            .collect();
+        let maxv = hist.iter().copied().fold(0.0, f64::max).max(1.0) * 1.1;
+        let pts = tail_points(&hist, graph.width as usize, |v| v);
+        frame.render_widget(line_chart(&pts, palette.green, &palette, maxv), graph);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled("AVG ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{:.1}", livedata.avg_vel)),
+                Span::styled("  MAX ", Style::default().fg(palette.muted)),
+                Span::raw(format!("{:.1}", livedata.max_vel)),
+            ]))
+            .alignment(Alignment::Center),
+            footer,
+        );
+    }
+}
+
+fn draw_metric_tile(frame: &mut Frame, rect: Rect, app: &App, tile: MetricTile, big: bool) {
+    match tile {
+        MetricTile::Power => draw_power_tile(frame, rect, app, big),
+        MetricTile::Hr => draw_hr_tile(frame, rect, app, big),
+        MetricTile::Speed => draw_speed_tile(frame, rect, app, big),
+    }
+}
+
 fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     // No ride in progress: show a real status panel instead of a zeroed-out
     // live dashboard (no made-up numbers — data only ever comes from trainers).
@@ -792,7 +1227,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let livedata = app.livedata();
+    let livedata = &app.livedata;
     let userdata = app.userdata();
 
     // --- Theme (Palette-driven) ---
@@ -826,204 +1261,19 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     ])
     .areas(stats);
 
-    // ============================================================
-    // POWER
-    // ============================================================
-
-    let pwr_zone = coggan_pwr_model(livedata.crnt_pwr, userdata.profile.ftp);
-    let pwr_color = zone2color(pwr_zone);
-
-    let pwrblock = Block::default()
-        .title(" POWER ")
-        .borders(Borders::ALL)
-        .fg(pwr_color)
-        .border_type(BorderType::Rounded);
-
-    let pwrinner = pwrblock.inner(pwrrect);
-    frame.render_widget(pwrblock, pwrrect);
-
-    let [pwr_header, pwr_main, pwr_graph, pwr_footer] = Layout::vertical([
-        Constraint::Length(1), // header
-        Constraint::Fill(1),   // big number
-        Constraint::Length(3), // graph
-        Constraint::Length(2), // footer
-    ])
-    .areas(pwrinner);
-
-    // --- Power header ---
-
-    let pwr_header_line = Line::from(vec![
-        Span::raw("ZONE "),
-        Span::styled(
-            format!("{}", pwr_zone),
-            Style::default().fg(pwr_color).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  /  ", Style::default().fg(palette.muted)),
-        Span::styled(
-            format!("FTP {}W", userdata.profile.ftp),
-            Style::default().fg(palette.muted),
-        ),
-    ]);
-
-    frame.render_widget(Paragraph::new(pwr_header_line), pwr_header);
-
-    // --- Big power number ---
-
-    let pwr_pixel = if pwr_main.height >= 6 {
-        PixelSize::Full
-    } else {
-        PixelSize::Quadrant
+    let tiles = control_tile_order(app.settings.control_layout);
+    let metric_rect = |t: MetricTile| -> Rect {
+        if t == tiles[0] {
+            pwrrect
+        } else if t == tiles[1] {
+            hrrect
+        } else {
+            velrect
+        }
     };
-
-    let pwr_big = BigText::builder()
-        .pixel_size(pwr_pixel)
-        .style(Style::default().fg(pwr_color))
-        .lines(vec![format!("{}", livedata.crnt_pwr).into()])
-        .build();
-
-    frame.render_widget(pwr_big, pwr_main);
-
-    // --- Power graph (braille line over the trailing window) ---
-
-    let pwr_hist: Vec<f64> = app.power_history().iter().map(|&x| x as f64).collect();
-    let pwr_hist_max = pwr_hist.iter().copied().fold(0.0, f64::max);
-    let pwr_max = (pwr_hist_max).max(userdata.profile.ftp as f64).max(10.0) * 1.1;
-    let pwr_points = tail_points(&pwr_hist, pwr_graph.width as usize, |v| v);
-
-    frame.render_widget(
-        line_chart(&pwr_points, pwr_color, &palette, pwr_max),
-        pwr_graph,
-    );
-
-    // --- Power footer ---
-
-    let pwr_footer_lines = vec![
-        Line::from(vec![
-            Span::styled("TARGET ", Style::default().fg(palette.muted)),
-            Span::styled(
-                format!("{}W", livedata.target_pwr),
-                Style::default()
-                    .fg(palette.yellow)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("    "),
-            Span::styled("AVG ", Style::default().fg(palette.muted)),
-            Span::styled(
-                format!("{}W", livedata.avg_pwr),
-                Style::default().fg(palette.text),
-            ),
-            Span::raw("    "),
-            Span::styled("MAX ", Style::default().fg(palette.muted)),
-            Span::styled(
-                format!("{}W", livedata.max_pwr),
-                Style::default().fg(palette.text),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("20m ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}W", livedata.avg_20min_pwr)),
-            Span::raw("    "),
-            Span::styled("10m ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}W", livedata.avg_10min_pwr)),
-            Span::raw("    "),
-            Span::styled("5m ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}W", livedata.avg_5min_pwr)),
-            Span::raw("    "),
-            Span::styled("3m ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}W", livedata.avg_3min_pwr)),
-            Span::raw("    "),
-            Span::styled("1m ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}W", livedata.avg_1min_pwr)),
-            Span::raw("    "),
-            Span::styled("30s ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}W", livedata.avg_30sec_pwr)),
-            Span::raw("    "),
-            Span::styled("10s ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}W", livedata.avg_10sec_pwr)),
-            Span::raw("    "),
-            Span::styled("3s ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}W", livedata.avg_3sec_pwr)),
-        ]),
-    ];
-
-    frame.render_widget(Paragraph::new(pwr_footer_lines), pwr_footer);
-
-    // ============================================================
-    // HEART RATE
-    // ============================================================
-
-    let hr_zone = olt_hr_model(livedata.crnt_hr, userdata.profile.max_hr);
-
-    let hr_percent = if userdata.profile.max_hr > 0 {
-        (livedata.crnt_hr as f32 / userdata.profile.max_hr as f32 * 100.0) as u16
-    } else {
-        0
-    };
-
-    let hrblock = Block::default()
-        .title(" HEART RATE ")
-        .borders(Borders::ALL)
-        .fg(palette.red)
-        .border_type(BorderType::Rounded);
-
-    let hrinner = hrblock.inner(hrrect);
-    frame.render_widget(hrblock, hrrect);
-
-    let [hr_top, hr_graph, hr_bottom] = Layout::vertical([
-        Constraint::Fill(1),   // big number (flexible)
-        Constraint::Length(3), // graph (reserved rows, can't overlap the number)
-        Constraint::Length(1), // zone/avg footer
-    ])
-    .areas(hrinner);
-
-    // --- Big heart rate number ---
-
-    let hr_pixel = if hr_top.height >= 6 {
-        PixelSize::Full
-    } else {
-        PixelSize::Quadrant
-    };
-    let hr_big = BigText::builder()
-        .pixel_size(hr_pixel)
-        .style(Style::default().fg(palette.red))
-        .lines(vec![format!("{} BPM", livedata.crnt_hr).into()])
-        .build();
-
-    frame.render_widget(hr_big, hr_top);
-
-    // --- Heart rate graph (braille line over the trailing window) ---
-
-    let hr_hist: Vec<f64> = app.hr_history().map(|x| x as f64).collect();
-    let hr_hist_max = hr_hist.iter().copied().fold(0.0, f64::max);
-    let hr_max = hr_hist_max.max(userdata.profile.max_hr as f64).max(1.0) * 1.1;
-    let hr_points = tail_points(&hr_hist, hr_graph.width as usize, |v| v);
-
-    frame.render_widget(
-        line_chart(&hr_points, palette.red, &palette, hr_max),
-        hr_graph,
-    );
-
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                "Z",
-                Style::default()
-                    .fg(palette.red)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(format!("{} ", hr_zone)),
-            Span::styled("MAX", Style::default().fg(palette.muted)),
-            Span::raw(format!(" {}%", hr_percent)),
-            Span::raw("    "),
-            Span::styled("AVG ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}", livedata.avg_hr)),
-            Span::raw("    "),
-            Span::styled("TRGT ", Style::default().fg(palette.muted)),
-            Span::raw(format!("{}", livedata.target_hrz)),
-        ]))
-        .alignment(Alignment::Center),
-        hr_bottom,
-    );
+    draw_metric_tile(frame, metric_rect(tiles[0]), app, tiles[0], true);
+    draw_metric_tile(frame, metric_rect(tiles[1]), app, tiles[1], false);
+    draw_metric_tile(frame, metric_rect(tiles[2]), app, tiles[2], false);
 
     // ============================================================
     // CADENCE
@@ -1117,7 +1367,12 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         vel_value,
     );
 
-    let vel_hist: Vec<f64> = app.vel_history().iter().map(|&x| x as f64).collect();
+    let vel_hist: Vec<f64> = app
+        .vel_history()
+        .iter()
+        .copied()
+        .map(|x| x as f64)
+        .collect();
     let vel_hist_max = vel_hist.iter().copied().fold(0.0, f64::max);
     let vel_max = vel_hist_max.max(1.0) * 1.1;
     let vel_points = tail_points(&vel_hist, vel_graph.width as usize, |v| v);
@@ -1251,19 +1506,43 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         Some(w) => {
             let name = w.name.clone().unwrap_or_else(|| "Workout".to_string());
             let total = w.total_seconds;
+            let total_remain = total.saturating_sub(elapsed);
             match w.step_at(elapsed) {
                 Some(step) => {
-                    let step_no = w
+                    let step_idx = w
                         .steps
                         .iter()
                         .position(|s| {
                             s.start_secs == step.start_secs && s.target_power == step.target_power
                         })
-                        .unwrap_or(0)
-                        + 1;
+                        .unwrap_or(0);
+                    let step_no = step_idx + 1;
                     let step_total = w.steps.len();
                     let done = (elapsed.saturating_sub(step.start_secs)) as i64;
                     let remain = (step.end_secs.saturating_sub(elapsed)) as i64;
+                    let next = w.steps.get(step_idx + 1);
+                    let next_line = match next {
+                        Some(ns) => {
+                            let dur = ns.end_secs.saturating_sub(ns.start_secs);
+                            Line::from(vec![
+                                Span::styled("NEXT ", palette.muted),
+                                Span::styled(
+                                    format!("{}W", ns.target_power),
+                                    Style::default().fg(palette.text),
+                                ),
+                                Span::styled(
+                                    format!("  {:02}:{:02}", dur / 60, dur % 60),
+                                    palette.muted,
+                                ),
+                            ])
+                        }
+                        None => Line::from(Span::styled("NEXT  finish", palette.muted)),
+                    };
+                    let mode = if app.erg_override.is_some() {
+                        "HOLD"
+                    } else {
+                        "AUTO"
+                    };
                     vec![
                         Line::from(Span::styled(
                             format!("{name}  {step_no}/{step_total}"),
@@ -1271,7 +1550,6 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
                                 .fg(palette.accent)
                                 .add_modifier(Modifier::BOLD),
                         )),
-                        Line::from(""),
                         Line::from(vec![
                             Span::styled("TARGET ", palette.muted),
                             Span::styled(
@@ -1280,15 +1558,37 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
                                     .fg(palette.yellow)
                                     .add_modifier(Modifier::BOLD),
                             ),
+                            Span::styled("  ", palette.muted),
+                            Span::styled(
+                                mode,
+                                Style::default()
+                                    .fg(if app.erg_override.is_some() {
+                                        palette.yellow
+                                    } else {
+                                        palette.green
+                                    })
+                                    .add_modifier(Modifier::BOLD),
+                            ),
                         ]),
-                        Line::from(""),
+                        Line::from(vec![
+                            Span::styled(
+                                format!("in {:02}:{:02}", done / 60, done % 60),
+                                palette.green,
+                            ),
+                            Span::raw("  "),
+                            Span::styled(
+                                format!("rem {:02}:{:02}", remain / 60, remain % 60),
+                                palette.red,
+                            ),
+                        ]),
+                        next_line,
                         Line::from(Span::styled(
-                            format!("in {:02}:{:02}", done / 60, done % 60),
-                            palette.green,
-                        )),
-                        Line::from(Span::styled(
-                            format!("rem {:02}:{:02}", remain / 60, remain % 60),
-                            palette.red,
+                            format!(
+                                "workout left {:02}:{:02}",
+                                total_remain / 60,
+                                total_remain % 60
+                            ),
+                            palette.muted,
                         )),
                     ]
                 }
@@ -1306,7 +1606,17 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
                                 .add_modifier(Modifier::BOLD),
                         )),
                         Line::from(""),
-                        Line::from(Span::styled(format!("{elapsed}/{total}s"), palette.muted)),
+                        Line::from(Span::styled(
+                            format!(
+                                "elapsed {:02}:{:02}:{:02} / total {:02}:{:02}",
+                                elapsed / 3600,
+                                (elapsed / 60) % 60,
+                                elapsed % 60,
+                                total / 60,
+                                total % 60
+                            ),
+                            palette.muted,
+                        )),
                     ]
                 }
             }
@@ -1319,7 +1629,11 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
                     .add_modifier(Modifier::BOLD),
             )),
             Line::from(""),
-            Line::from(Span::styled("ERC off - ride freely", palette.muted)),
+            Line::from(Span::styled("ERG off - ride freely", palette.muted)),
+            Line::from(Span::styled(
+                format!("Nudge step: {}W (+/-)", app.settings.erg_step_w),
+                palette.muted,
+            )),
         ],
     };
 
@@ -1486,6 +1800,222 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 /// Draws the Database screen, showing the list of workouts or sessions.
+/// Draws the Make Workout builder: an editable interval table beside a live
+/// zone-coloured profile preview (colours follow the rider's FTP).
+fn make_workout_draw(frame: &mut Frame, area: Rect, app: &App) {
+    let palette = app.settings.palette();
+    let ftp = app.userdata().profile.ftp;
+    let builder = app.make_workout();
+
+    let block = Block::default()
+        .title(" Make Workout ")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(palette.accent));
+    let inner = block.inner(area).inner(Margin {
+        horizontal: 1,
+        vertical: 0,
+    });
+    frame.render_widget(block, area);
+
+    let [header_area, body_area, hint_area] = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Min(5),
+        Constraint::Length(2),
+    ])
+    .areas(inner);
+
+    let total = builder.total_seconds();
+    let name_line = if builder.editing_name {
+        Line::from(vec![
+            Span::styled("Name  ", Style::default().fg(palette.muted)),
+            Span::styled(
+                format!("{}_", builder.name_draft),
+                Style::default()
+                    .fg(palette.yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ])
+    } else {
+        Line::from(vec![
+            Span::styled("Name  ", Style::default().fg(palette.muted)),
+            Span::styled(
+                builder.name.clone(),
+                Style::default()
+                    .fg(palette.text)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("   [e] rename", Style::default().fg(palette.muted)),
+        ])
+    };
+    let meta_line = Line::from(vec![
+        Span::styled("Total ", Style::default().fg(palette.muted)),
+        Span::styled(
+            format!("{:02}:{:02}", total / 60, total % 60),
+            Style::default().fg(palette.text),
+        ),
+        Span::styled("   Steps ", Style::default().fg(palette.muted)),
+        Span::styled(
+            format!("{}", builder.steps.len()),
+            Style::default().fg(palette.text),
+        ),
+        Span::styled("   FTP ", Style::default().fg(palette.muted)),
+        Span::styled(format!("{ftp}W"), Style::default().fg(palette.magenta)),
+    ]);
+    frame.render_widget(Paragraph::new(vec![name_line, meta_line]), header_area);
+
+    let [table_area, preview_area] =
+        Layout::horizontal([Constraint::Percentage(58), Constraint::Percentage(42)])
+            .areas(body_area);
+
+    // --- Step table ---
+    let table_block = Block::default()
+        .title(" Steps ")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(palette.muted));
+    let table_inner = table_block.inner(table_area);
+    frame.render_widget(table_block, table_area);
+
+    let mut lines: Vec<Line> = vec![Line::from(Span::styled(
+        "  #  Duration    Power   %FTP  Zone",
+        Style::default()
+            .fg(palette.accent)
+            .add_modifier(Modifier::BOLD),
+    ))];
+    let visible = table_inner.height.saturating_sub(1) as usize;
+    let offset = if visible == 0 {
+        0
+    } else {
+        builder.selected.saturating_sub(visible - 1)
+    };
+    for (i, step) in builder
+        .steps
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(visible.max(1))
+    {
+        let zone = if ftp > 0 {
+            coggan_pwr_model(step.target_power, ftp)
+        } else {
+            0
+        };
+        let pct = if ftp > 0 {
+            (f32::from(step.target_power) / f32::from(ftp) * 100.0).round() as i64
+        } else {
+            0
+        };
+        let selected = i == builder.selected;
+        let marker = if selected { ">" } else { " " };
+        let style = if selected {
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(palette.subtext)
+        };
+        let zone_color = zone2color(zone);
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!(
+                    "{marker} {:>2}  {:02}:{:02}   ",
+                    i + 1,
+                    step.duration_secs / 60,
+                    step.duration_secs % 60
+                ),
+                style,
+            ),
+            Span::styled(
+                format!("{:>4}W   ", step.target_power),
+                Style::default().fg(zone_color),
+            ),
+            Span::styled(format!("{pct:>3}%   "), style),
+            Span::styled(format!("Z{zone}"), Style::default().fg(zone_color)),
+        ]));
+    }
+    frame.render_widget(Paragraph::new(lines), table_inner);
+
+    // --- Profile preview ---
+    let preview_block = Block::default()
+        .title(" Profile (FTP zones) ")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(palette.muted));
+    let preview_inner = preview_block.inner(preview_area);
+    frame.render_widget(preview_block, preview_area);
+
+    let visible = preview_inner.height as usize;
+    if visible > 0 {
+        let max_power = builder
+            .steps
+            .iter()
+            .map(|s| s.target_power)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let offset = builder.selected.saturating_sub(visible - 1);
+        let rows = Layout::vertical(vec![Constraint::Length(1); visible]).split(preview_inner);
+        for (slot, (_, step)) in builder
+            .steps
+            .iter()
+            .enumerate()
+            .skip(offset)
+            .take(visible)
+            .enumerate()
+        {
+            let zone = if ftp > 0 {
+                coggan_pwr_model(step.target_power, ftp)
+            } else {
+                0
+            };
+            let ratio =
+                (f32::from(step.target_power) / f32::from(max_power)).clamp(0.0, 1.0) as f64;
+            let label = format!(
+                "{:02}:{:02} {:>4}W  Z{}",
+                step.duration_secs / 60,
+                step.duration_secs % 60,
+                step.target_power,
+                zone
+            );
+            frame.render_widget(
+                Gauge::default()
+                    .ratio(ratio)
+                    .label(label)
+                    .use_unicode(true)
+                    .gauge_style(Style::default().fg(zone2color(zone))),
+                rows[slot],
+            );
+        }
+    }
+
+    // --- Hints ---
+    let hints = if builder.editing_name {
+        vec![
+            Line::from(Span::styled(
+                "Type to rename  -  Enter commit  -  Esc cancel",
+                Style::default().fg(palette.yellow),
+            )),
+            Line::from(Span::styled(
+                "The name appears in the ride summary and saved files.",
+                Style::default().fg(palette.muted),
+            )),
+        ]
+    } else {
+        vec![
+            Line::from(Span::styled(
+                "Up/Down row  -  Left/Right +/-30s  -  +/- power  -  a add  -  x delete  -  e rename",
+                Style::default().fg(palette.subtext),
+            )),
+            Line::from(Span::styled(
+                "Enter start ride  -  Esc back  -  save to data/workouts/ not wired yet",
+                Style::default().fg(palette.muted),
+            )),
+        ]
+    };
+    frame.render_widget(Paragraph::new(hints), hint_area);
+}
+
 fn database_draw(frame: &mut Frame, area: Rect, app: &App) {
     let palette = app.settings.palette();
 
@@ -1941,15 +2471,16 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 )),
                 Line::from(""),
                 row(0, "ERG step (W)", format!("{}", st.erg_step_w)),
-                row(1, "Auto-upload to Strava", on_off(st.auto_upload_strava)),
-                row(2, "Confirm before quitting", on_off(st.confirm_quit)),
+                row(1, "Control layout", st.control_layout.label().to_string()),
+                row(2, "Auto-upload to Strava", on_off(st.auto_upload_strava)),
+                row(3, "Confirm before quitting", on_off(st.confirm_quit)),
                 Line::from(""),
                 Line::from(Span::styled(
-                    "ERG step is how many watts +/- nudges the target during a ride.",
+                    "Control layout picks the live dashboard focus (power / HR / balanced).",
                     Style::default().fg(palette.subtext),
                 )),
                 Line::from(Span::styled(
-                    "Auto-upload pushes each saved ride to Strava (or queues it).",
+                    "ERG step is how many watts +/- nudges the target during a ride.",
                     Style::default().fg(palette.subtext),
                 )),
                 Line::from(""),
@@ -1977,28 +2508,28 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
                 Line::from(vec![
                     Span::styled("FTP: ", Style::default().fg(palette.muted)),
                     Span::styled(
-                        format!("{} W", app.userdata().profile.ftp),
+                        format!("{} W", &app.userdata().profile.ftp),
                         Style::default().fg(palette.text),
                     ),
                 ]),
                 Line::from(vec![
                     Span::styled("Max HR: ", Style::default().fg(palette.muted)),
                     Span::styled(
-                        format!("{} BPM", app.userdata().profile.max_hr),
+                        format!("{} BPM", &app.userdata().profile.max_hr),
                         Style::default().fg(palette.text),
                     ),
                 ]),
                 Line::from(vec![
                     Span::styled("Weight: ", Style::default().fg(palette.muted)),
                     Span::styled(
-                        format!("{:.1} kg", app.userdata().profile.weight),
+                        format!("{:.1} kg", &app.userdata().profile.weight),
                         Style::default().fg(palette.text),
                     ),
                 ]),
                 Line::from(vec![
                     Span::styled("Height: ", Style::default().fg(palette.muted)),
                     Span::styled(
-                        format!("{:.0} cm", app.userdata().profile.height),
+                        format!("{:.0} cm", &app.userdata().profile.height),
                         Style::default().fg(palette.text),
                     ),
                 ]),
@@ -2197,7 +2728,7 @@ fn settings_draw(frame: &mut Frame, area: Rect, app: &App) {
             ])
         }
         SettingsSelection::User => {
-            let profile = &app.userdata().profile;
+            let profile = &&app.userdata().profile;
             let st = &app.settings;
             let field_line = |label: &str, value: String, f: SettingsField| {
                 let active = st.field == f;
@@ -2971,6 +3502,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Devices => devices_draw(frame, main_area, app),
         Screen::Stats => stats_draw(frame, main_area, app),
         Screen::SessionDetail => session_detail_draw(frame, main_area, app),
+        Screen::MakeWorkout => make_workout_draw(frame, main_area, app),
     };
 
     if let Some(notice) = &app.update_notice {

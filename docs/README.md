@@ -53,11 +53,13 @@ While riding (Control panel):
 | `Q`               | Finish ride → Save / Discard / Resume         |
 | `?`               | Keybind reference overlay                     |
 
-Global shortcuts (any screen): `m` Main · `c` Control · `d` Database · `s` Settings · `b` Devices · `?` help.
+Global shortcuts (any screen): `m` Main · `c` Control · `d` Database · `w` Make Workout · `s` Settings · `b` Devices · `?` help. On the Main screen, `g` starts the suggested workout.
+
+The **Main** menu adds **Make Workout** and a **Suggested today** card. The suggestion is a placeholder pick (the workout whose duration is closest to 45 minutes) and `g` starts it. **Make Workout** (`w`) is a table builder: `Up`/`Down` select a step, `Left`/`Right` change its duration by 30 s, `+`/`-` change target power (step set in Preferences), `a` adds a copy, `x` deletes, `e` renames, and `Enter` starts a ride with the built schedule. The steps preview is coloured by your FTP zones. The builder is in-memory only for now; writing to `data/workouts/` is still on the roadmap.
 
 Rider settings (name, weight, height, FTP, max HR) live in `data/user/profile.json` and are edited under **Settings → User**.
 
-App preferences live in `data/user/settings.json` and are edited under **Settings → Preferences**: ERG nudge step (1–25 W), automatic Strava upload, and the quit-confirmation prompt. Missing fields fall back to defaults, so older settings files keep working.
+App preferences live in `data/user/settings.json` and are edited under **Settings → Preferences**: ERG nudge step (1–25 W), control-panel layout preset (power-focus / HR-focus / balanced), automatic Strava upload, and the quit-confirmation prompt. Missing fields fall back to defaults, so older settings files keep working.
 
 **Devices** (`b`, or Main → Devices) lists the trainers and heart-rate straps found in the latest scan, shows which are connected, and re-scans with `Enter`/`r`. **Settings → System** summarises the build, active defaults, Strava queue, and data locations.
 
@@ -115,7 +117,7 @@ Olympus is split into a **UI loop** (renders the TUI) and an **async runtime** (
 └──────────────────────────┴──────────┘
 ```
 
-- **Storyboard / screens** — Main menu, Control (live ride), Database (workouts + session history), Devices, Settings, Stats — all in `src/render.rs`.
+- **Storyboard / screens** — Main menu, Control (live ride), Database (workouts + session history), Make Workout (table builder), Devices, Settings, Stats — all in `src/render.rs`.
 - **Ride engine & app state** — `src/app.rs` owns the ride lifecycle, live metrics, and the ERG scheduler.
 - **BLE driver** — `src/ble.rs` discovers, connects, and subscribes to trainer + HR strap, and ramps ERG targets smoothly.
 - **Workout parsing** — `src/erg.rs` reads `.zwo` (XML) and `.erg` (key-value) files and schedules interval targets.
