@@ -24,6 +24,7 @@ use super::nav::{MainSelection, Selections};
 use crossterm::event::KeyCode;
 
 // Live data from device
+#[allow(dead_code)]
 pub struct LiveData {
     // Power
     pub crnt_pwr: u16,
@@ -602,7 +603,7 @@ pub struct App {
     selections: Selections,
 
     pub livedata: LiveData,
-    userdata: UserData,
+    pub userdata: UserData,
 
     // Rolling histories used to render the live graphs in the
     // control panel. Capacity is fixed so the buffer never grows unbounded.
@@ -740,9 +741,6 @@ impl App {
     }
     pub fn screen(&self) -> Screen {
         self.screen
-    }
-    pub fn livedata(&self) -> &LiveData {
-        &self.livedata
     }
     pub fn userdata(&self) -> &UserData {
         &self.userdata
@@ -939,11 +937,6 @@ impl App {
         if save {
             self.last_workout_name = workout_name;
         }
-    }
-
-    /// Capacity of the rolling power history buffer (samples).
-    pub const fn _power_history_capacity(&self) -> usize {
-        POWER_HISTORY_CAPACITY
     }
 
     /// Pushes the current power reading onto the rolling history buffer.
@@ -1194,6 +1187,34 @@ impl App {
         self.start_workout_path(&entry.path)
     }
 
+    /// Jump straight to a page from the numbered header shortcuts (1?7).
+    fn open_page(&mut self, page: u8) -> Action {
+        match page {
+            1 => self.screen = Screen::Main,
+            2 => self.screen = Screen::Control,
+            3 => {
+                self.screen = Screen::Database;
+                self.load_database();
+            }
+            4 => self.screen = Screen::MakeWorkout,
+            5 => {
+                self.refresh_strava();
+                self.settings.focus = crate::nav::Focus::Sidebar;
+                self.screen = Screen::Settings;
+            }
+            6 => {
+                self.settings.focus = crate::nav::Focus::Sidebar;
+                self.screen = Screen::Devices;
+            }
+            7 => {
+                self.load_stats();
+                self.screen = Screen::Stats;
+            }
+            _ => {}
+        }
+        Action::Continue
+    }
+
     /// Arrow-key menu navigation plus Enter handling for the Main screen.
     fn handle_nav_key(&mut self, key_code: KeyCode) -> Action {
         match key_code {
@@ -1242,14 +1263,6 @@ impl App {
                         self.screen = Screen::Stats;
                         Action::Continue
                     }
-                    MainSelection::Quit => {
-                        if self.settings.confirm_quit {
-                            self.confirm_quit = true;
-                            Action::Continue
-                        } else {
-                            Action::Quit
-                        }
-                    }
                 },
                 _ => Action::Continue,
             },
@@ -1294,10 +1307,6 @@ impl App {
                     Action::Continue
                 }
             },
-            KeyCode::Char('m') | KeyCode::Char('M') => {
-                self.screen = Screen::Main;
-                Action::Continue
-            }
             _ => Action::Continue,
         }
     }
@@ -1594,6 +1603,13 @@ impl App {
                         self.strava_connected = crate::strava::is_connected();
                         Action::Continue
                     }
+                    // Panels without a Left/Right control still accept Left as
+                    // "back to the sidebar" (Preferences/Parameters consume it
+                    // above to change their value).
+                    KeyCode::Left => {
+                        self.settings.focus = Focus::Sidebar;
+                        Action::Continue
+                    }
                     _ => Action::Continue,
                 },
             }
@@ -1816,7 +1832,7 @@ impl App {
         // If a quit confirmation is showing, only the confirm/cancel keys
         // are honored; everything else is ignored until it's dismissed.
         if self.confirm_quit {
-            return match key_code {
+            match key_code {
                 KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => Action::Quit,
                 KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
                     self.confirm_quit = false;
@@ -1862,37 +1878,15 @@ impl App {
         if self.screen == Screen::MakeWorkout && self.make_workout.editing_name {
             return self.handle_make_workout_key(key_code);
         }
+        if self.screen == Screen::Settings && self.settings.editing {
+            return self.handle_settings_key(key_code);
+        }
 
-        // Global screen shortcuts.
+        // Global screen shortcuts: `1`?`7` jump to the pages listed in the
+        // top header, matching the on-screen numbering.
         match key_code {
-            KeyCode::Char('m') | KeyCode::Char('M') => {
-                self.screen = Screen::Main;
-                return Action::Continue;
-            }
-            KeyCode::Char('c') | KeyCode::Char('C') => {
-                // Navigate to the live panel (idle screen unless a ride is on).
-                self.screen = Screen::Control;
-                return Action::Continue;
-            }
-            KeyCode::Char('d') | KeyCode::Char('D') => {
-                self.screen = Screen::Database;
-                self.load_database();
-                return Action::Continue;
-            }
-            KeyCode::Char('s') | KeyCode::Char('S') => {
-                self.refresh_strava();
-                self.settings.focus = crate::nav::Focus::Sidebar;
-                self.screen = Screen::Settings;
-                return Action::Continue;
-            }
-            KeyCode::Char('b') | KeyCode::Char('B') => {
-                self.settings.focus = crate::nav::Focus::Sidebar;
-                self.screen = Screen::Devices;
-                return Action::Continue;
-            }
-            KeyCode::Char('w') | KeyCode::Char('W') => {
-                self.screen = Screen::MakeWorkout;
-                return Action::Continue;
+            KeyCode::Char(c @ '1'..='7') => {
+                return self.open_page(c as u8 - b'0');
             }
             KeyCode::Char('g') | KeyCode::Char('G') if self.screen == Screen::Main => {
                 self.start_suggested_workout();
@@ -1901,6 +1895,16 @@ impl App {
             KeyCode::Char('?') => {
                 self.help_open = true;
                 return Action::Continue;
+            }
+
+            // BREAKS HERE / QUITTING DOESNT WORK PROPERLY
+            KeyCode::Char('q') => {
+                if self.settings.confirm_quit {
+                    self.confirm_quit = true;
+                    return Action::Continue;
+                } else {
+                    return Action::Quit;
+                }
             }
             _ => {}
         }
@@ -2077,9 +2081,90 @@ mod tests {
         smoke_render(Screen::Control, 120, 40);
     }
 
+    /// Braille graph cells must inherit the palette background. The Chart
+    /// widget hands its canvas `Reset` unless a background is set, which
+    /// punches black holes through the palette on real terminals.
+    #[test]
+    fn braille_charts_keep_palette_background() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.screen = Screen::Control;
+        app.ride = RideState::Running;
+        app.settings.palette_name = crate::color::PaletteName::CatppuccinLatte;
+        app.livedata.crnt_pwr = 220;
+        app.livedata.crnt_hr = 142;
+        app.livedata.crnt_rpm = 90;
+        app.livedata.crnt_vel = 32.5;
+        for _ in 0..4 {
+            app.push_power_history();
+            app.push_hr_history();
+            app.push_rpm_history();
+            app.push_velocity_history();
+        }
+
+        let base = app.settings.palette().base;
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| crate::render::draw(frame, &app))
+            .expect("control screen should render");
+
+        let mut braille = 0;
+        for cell in terminal.backend().buffer().content() {
+            if cell
+                .symbol()
+                .chars()
+                .next()
+                .is_some_and(|c| ('\u{2800}'..='\u{28ff}').contains(&c))
+            {
+                braille += 1;
+                assert_eq!(
+                    cell.bg, base,
+                    "braille graph cell lost the palette background"
+                );
+            }
+        }
+        assert!(
+            braille > 0,
+            "expected braille graph cells on the control panel"
+        );
+    }
+
     #[test]
     fn main_screen_renders() {
         smoke_render(Screen::Main, 80, 24);
+    }
+
+    /// The Main screen must keep the pinned menu and numbered header. This
+    /// guards against rework accidentally deleting a whole section while the
+    /// smoke test still passes on the remaining chrome.
+    #[test]
+    fn main_screen_keeps_menu_and_header() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| crate::render::draw(frame, &app))
+            .expect("main screen should render");
+
+        let buffer = terminal.backend().buffer();
+        let mut text = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+
+        assert!(text.contains("MENU"), "pinned menu block missing");
+        assert!(text.contains("START NEW RIDE"), "menu items missing");
+        assert!(text.contains("MAKE WORKOUT"), "builder entry missing");
+        assert!(text.contains("3 Database"), "numbered header missing");
     }
 
     #[test]
@@ -2124,7 +2209,7 @@ mod tests {
     #[test]
     fn settings_bluetooth_enter_emits_scan() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        app.handle_key_press(KeyCode::Char('s')); // to Settings (Appearance panel by default)
+        app.handle_key_press(KeyCode::Char('5')); // to Settings (Appearance panel by default)
         // Navigate down to Bluetooth: Appearance -> Preferences -> Parameters -> Bluetooth
         app.handle_key_press(KeyCode::Down);
         app.handle_key_press(KeyCode::Down);
@@ -2144,7 +2229,7 @@ mod tests {
     #[test]
     fn settings_non_bluetooth_enter_is_continue() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        app.handle_key_press(KeyCode::Char('s')); // to Settings (Appearance panel by default)
+        app.handle_key_press(KeyCode::Char('5')); // to Settings (Appearance panel by default)
         // Navigate down to System: Appearance -> Preferences -> Parameters -> Bluetooth -> System
         app.handle_key_press(KeyCode::Down);
         app.handle_key_press(KeyCode::Down);
@@ -2393,7 +2478,7 @@ mod tests {
         app.handle_key_press(KeyCode::Enter); // start ride, on Control
         assert!(app.is_recording());
         // Leave to Main; recording must stop even though ride is "running".
-        app.handle_key_press(KeyCode::Char('m'));
+        app.handle_key_press(KeyCode::Char('1'));
         assert_eq!(app.screen, Screen::Main);
         assert!(!app.is_recording());
     }
@@ -2604,8 +2689,8 @@ mod tests {
         // '?' opens; most recent globals still pass through before it opens.
         app.handle_key_press(KeyCode::Char('?'));
         assert!(app.help_open);
-        // While open, all keys are swallowed (M doesn't navigate).
-        app.handle_key_press(KeyCode::Char('m'));
+        // While open, all keys are swallowed (1 doesn't navigate).
+        app.handle_key_press(KeyCode::Char('1'));
         assert_eq!(app.screen, Screen::Main); // unchanged default
         // Any of Esc / '?' / Enter dismisses.
         app.handle_key_press(KeyCode::Esc);
@@ -2900,10 +2985,6 @@ mod tests {
     fn quit_confirmation_respects_preference() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
         app.screen = Screen::Main;
-        for _ in 0..(MainSelection::ALL.len() - 1) {
-            app.handle_key_press(KeyCode::Down);
-        }
-        assert_eq!(*app.selections().main(), MainSelection::Quit);
 
         // Preference on: quitting opens the confirm dialog instead of exiting.
         app.settings.confirm_quit = true;
@@ -2976,11 +3057,15 @@ mod tests {
     }
 
     #[test]
-    fn global_b_opens_devices() {
+    fn number_keys_jump_to_pages() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
         app.screen = Screen::Main;
-        app.handle_key_press(KeyCode::Char('b'));
+        app.handle_key_press(KeyCode::Char('6'));
         assert_eq!(app.screen, Screen::Devices);
+        app.handle_key_press(KeyCode::Char('4'));
+        assert_eq!(app.screen, Screen::MakeWorkout);
+        app.handle_key_press(KeyCode::Char('1'));
+        assert_eq!(app.screen, Screen::Main);
     }
 
     #[test]

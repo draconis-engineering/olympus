@@ -31,7 +31,7 @@ mod strava;
 mod update;
 
 use app::{Action, App, BleUiState, LiveData, UserData};
-use ble::BleState;
+use ble::BLEState;
 use boot::{init, restore};
 use chrono::Utc;
 use cli::handle_cli_args;
@@ -126,7 +126,6 @@ async fn main() -> io::Result<()> {
     let userdata = UserData::new(profile.clone());
     let livedata = LiveData::new();
     let mut app = App::new(livedata, userdata);
-    // let settings = Settings::new(load_settings())
 
     app.set_workout(cli::resolve_workout(profile.ftp));
     app.refresh_strava();
@@ -192,7 +191,7 @@ async fn main() -> io::Result<()> {
         .and_then(|w| w.step_at(0))
         .map(|s| s.target_power)
     {
-        let _ = cmd_tx.send(ble::BleCommand::SetTargetPower(target)).await;
+        let _ = cmd_tx.send(ble::BLECommand::SetTargetPower(target)).await;
     }
 
     // Push an initial telemetry drop so the metrics/history have a baseline.
@@ -218,11 +217,10 @@ async fn main() -> io::Result<()> {
         }
     });
 
-    // ---- FIT recording -----------------------------------------------------
-    let mut fit = FitWriter::new();
-    // Per-second time-series samples for the analytics table.
-    let mut samples: Vec<data::Sample> = Vec::new();
+    // ---- FIT recording ----
 
+    let mut fit = FitWriter::new();
+    let mut samples: Vec<data::Sample> = Vec::new();
     let mut last_tick = Instant::now();
 
     loop {
@@ -232,24 +230,24 @@ async fn main() -> io::Result<()> {
         // Drain trainer connection-state changes into the app for display.
         while let Ok(state) = state_rx.try_recv() {
             match state {
-                BleState::Idle => {
+                BLEState::Idle => {
                     app.ble = BleUiState::Idle;
                     app.strap_name.clear();
                 }
-                BleState::Scanning => {
+                BLEState::Scanning => {
                     app.ble = BleUiState::Scanning;
                     app.strap_name.clear();
                 }
-                BleState::Connecting => {
+                BLEState::Connecting => {
                     app.ble = BleUiState::Connecting;
                     app.strap_name.clear();
                 }
-                BleState::Connected { trainer, strap } => {
+                BLEState::Connected { trainer, strap } => {
                     app.ble = BleUiState::Connected;
                     app.trainer_name = trainer.unwrap_or_default();
                     app.strap_name = strap.unwrap_or_default();
                 }
-                BleState::Error(e) => {
+                BLEState::Error(e) => {
                     app.ble = BleUiState::Error(e);
                     app.strap_name.clear();
                 }
@@ -300,7 +298,7 @@ async fn main() -> io::Result<()> {
                 // Settings → Bluetooth → Enter: tell the driver to drop the
                 // current trainer and scan for a new one.
                 Action::Scan => {
-                    let _ = cmd_tx.send(ble::BleCommand::Scan).await;
+                    let _ = cmd_tx.send(ble::BLECommand::Scan).await;
                 }
                 Action::Continue => {}
             }
@@ -364,7 +362,7 @@ async fn main() -> io::Result<()> {
 
             // Drive ERG when a workout is loaded; free ride keeps its own target.
             if app.workout().is_some() {
-                let _ = cmd_tx.send(ble::BleCommand::SetTargetPower(target)).await;
+                let _ = cmd_tx.send(ble::BLECommand::SetTargetPower(target)).await;
             }
 
             // Only accrue distance / record samples while a ride is live.
@@ -402,7 +400,7 @@ async fn main() -> io::Result<()> {
     }
 
     // ---- Cleanup: stop the driver, finalize the ride, persist. -------------
-    let _ = cmd_tx.send(ble::BleCommand::Disconnect).await;
+    let _ = cmd_tx.send(ble::BLECommand::Disconnect).await;
     rx.close();
 
     // Finalize any leftover FIT file (e.g. quit without an explicit save).

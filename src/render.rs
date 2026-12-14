@@ -16,12 +16,14 @@
 * along with this program. If not, see http://www.gnu.org/licenses.
 */
 
+use std::time::Instant;
+
 use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField};
 use super::ble::DeviceRole;
 use super::color::{Palette, PaletteName};
 use super::data;
 use super::math::{coggan_pwr_model, zone2color};
-use super::nav::{DevicesSelection, Focus, MainSelection, SettingsSelection};
+use super::nav::{DevicesSelection, Focus, SettingsSelection};
 use super::strava;
 use tui_big_text::{BigText, PixelSize};
 
@@ -64,15 +66,20 @@ fn line_chart<'a>(
     let dataset = Dataset::default()
         .marker(Marker::Braille)
         .graph_type(GraphType::Line)
-        .style(Style::default().fg(color))
+        .style(Style::default().fg(color).bg(palette.base))
         .data(points);
     let x_axis = Axis::default()
-        .style(Style::default().fg(palette.muted))
+        .style(Style::default().fg(palette.muted).bg(palette.base))
         .bounds([0.0, (points.len() as f64).max(1.0) - 1.0]);
     let y_axis = Axis::default()
-        .style(Style::default().fg(palette.muted))
+        .style(Style::default().fg(palette.muted).bg(palette.base))
         .bounds([0.0, max_y]);
-    Chart::new(vec![dataset]).x_axis(x_axis).y_axis(y_axis)
+    Chart::new(vec![dataset])
+        .x_axis(x_axis)
+        .y_axis(y_axis)
+        // Braille graphs are painted by a Canvas whose background defaults to
+        // the terminal colour; pin it to the palette so charts match the app.
+        .style(Style::default().bg(palette.base))
 }
 
 /// Center a box that is `percent_x` x `percent_y` (as a percentage of `area`)
@@ -102,7 +109,7 @@ fn render_help(frame: &mut Frame, area: Rect, app: &App) {
     let muted = palette.muted;
     let accent = palette.accent;
     let popup = centered_rect(90, 90, area);
-    frame.render_widget(Clear, popup);
+    clear_overlay(frame, popup, app);
     let key = |k: &str, d: &str| {
         Line::from(vec![
             Span::styled(format!("{k:<16}"), Style::default().fg(text)),
@@ -121,12 +128,7 @@ fn render_help(frame: &mut Frame, area: Rect, app: &App) {
     // clipping, and stays readable on wide ones.
     let left = vec![
         section("Global"),
-        key("m", "Main menu"),
-        key("c", "Control panel"),
-        key("d", "Database"),
-        key("s", "Settings"),
-        key("b", "Devices"),
-        key("w", "Make Workout"),
+        key("1-7", "jump to numbered page (header)"),
         key("g", "start suggested (Main)"),
         key("?", "close this help"),
         spacer(),
@@ -159,6 +161,11 @@ fn render_help(frame: &mut Frame, area: Rect, app: &App) {
         key("Enter / r", "re-scan"),
         key("Esc", "back to Main"),
         spacer(),
+        section("Make Workout"),
+        key("Up/Down  Left/Right", "select row / \u{00b1}30 s"),
+        key("+/-   a / x", "power / add-delete"),
+        key("e / Enter", "rename / start"),
+        spacer(),
         Line::from(Span::styled(
             "Stats recompute from saved rides; accept an FTP suggestion from the summary to keep zones fresh.",
             Style::default().fg(muted),
@@ -189,7 +196,7 @@ fn render_confirm_quit(frame: &mut Frame, area: Rect, app: &App) {
     let muted = palette.muted;
     let accent_red = palette.red;
     let popup = centered_rect(44, 26, area);
-    frame.render_widget(Clear, popup);
+    clear_overlay(frame, popup, app);
     let lines = vec![
         Line::from(""),
         Line::from(Span::styled(
@@ -238,7 +245,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
         0.0
     };
     let popup = centered_rect(68, 62, area);
-    frame.render_widget(Clear, popup);
+    clear_overlay(frame, popup, app);
 
     // --- Theme (Palette-driven) ---
     let palette = app.settings.palette();
@@ -346,7 +353,7 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
             "Start the 20-min FTP test at current FTP; the trainer ERG will hold it."
         };
         let popup = centered_rect(52, 30, area);
-        frame.render_widget(Clear, popup);
+        clear_overlay(frame, popup, app);
         let ftp_lines = vec![
             Line::from(""),
             Line::from(Span::styled(
@@ -399,93 +406,146 @@ fn render_summary(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-/// Footer rendering function
-fn footer(current: Screen, app: &App) -> Paragraph<'_> {
+/// Top navigation bar: numbered pages matching the `1`?`7` shortcuts. The
+/// active page is reversed so it stands out in every palette.
+fn header(current: Screen, app: &App) -> Paragraph<'static> {
     let palette = app.settings.palette();
-    let muted = palette.muted;
-    let accent = palette.accent;
-    let highlight = Style::default().fg(accent).add_modifier(Modifier::BOLD);
-    let bold_hl = Style::default().add_modifier(Modifier::BOLD);
-    let sep = Span::styled(" | ", highlight.fg(muted));
+    let active = Style::default()
+        .fg(palette.accent)
+        .add_modifier(Modifier::BOLD | Modifier::REVERSED);
+    let inactive = Style::default().fg(palette.muted);
+    let user_style = Style::default()
+        .fg(palette.accent)
+        .add_modifier(Modifier::BOLD);
 
-    // Initialize un-highlighted
-    let mainspan = Span::styled(" Main page", bold_hl);
-    let conspan = Span::styled(" Control panel", bold_hl);
-    let dbspan = Span::styled(" Database", bold_hl);
-    let setspan = Span::styled(" Settings", bold_hl);
-    let devspan = Span::styled(" Devices", bold_hl);
-    let statsspan = Span::styled(" Stats", bold_hl);
-    let makespan = Span::styled(" Make Workout", bold_hl);
-    let userspan = Span::styled(app.user(), highlight);
-
-    let current_page: Span<'_> = match current {
-        Screen::Main => mainspan,
-        Screen::Control => conspan,
-        Screen::Database => dbspan,
-        Screen::Settings => setspan,
-        Screen::Devices => devspan,
-        Screen::Stats => statsspan,
-        Screen::MakeWorkout => makespan,
-        // A session drill-down is still "inside" the Database screen.
-        Screen::SessionDetail => dbspan,
+    // A session drill-down is still "inside" the Database page.
+    let current = match current {
+        Screen::SessionDetail => Screen::Database,
+        other => other,
     };
-
-    let footerspan = vec![current_page, sep.clone(), userspan, sep.clone()];
-    let footerline = Line::from(footerspan);
-    let footerblock = Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::TOP)
-        .fg(muted)
-        .border_type(BorderType::Rounded);
-
-    Paragraph::new(footerline).block(footerblock)
+    let pages: [(u8, &str, Screen); 7] = [
+        (1, "Main Page", Screen::Main),
+        (2, "Control", Screen::Control),
+        (3, "Database", Screen::Database),
+        (4, "Make Workout", Screen::MakeWorkout),
+        (5, "Settings", Screen::Settings),
+        (6, "Devices", Screen::Devices),
+        (7, "Stats", Screen::Stats),
+    ];
+    let mut spans: Vec<Span> = Vec::new();
+    for (n, label, screen) in pages {
+        let style = if screen == current { active } else { inactive };
+        spans.push(Span::styled(format!(" {n} {label} "), style));
+        spans.push(Span::styled(format!(" | "), inactive));
+    }
+    spans.push(Span::styled(format!(" {} ", app.user()), user_style));
+    spans.push(Span::styled(" | ".to_string(), inactive));
+    spans.push(Span::styled(format!(" {:?} ", Instant::now()), inactive));
+    Paragraph::new(Line::from(spans))
 }
 
-/// Draws the main (home) screen of the application.
-fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
+/// Bottom hint strip: only the keys that act on the current screen. The
+/// numbered page jumps live in the top header instead.
+fn footer(current: Screen, app: &App) -> Paragraph<'static> {
+    let palette = app.settings.palette();
+    let key_style = Style::default()
+        .fg(palette.accent)
+        .add_modifier(Modifier::BOLD);
+    let label_style = Style::default().fg(palette.subtext);
+    let sep = Span::styled("  \u{00b7}  ", Style::default().fg(palette.muted));
+
+    let hints: &[(&str, &str)] = match current {
+        Screen::Main => &[
+            ("\u{2191}/\u{2193}", "select"),
+            ("Enter", "open"),
+            ("G", "suggested"),
+            ("?", "help"),
+        ],
+        Screen::Control => &[
+            ("Space", "pause"),
+            ("+/-", "nudge"),
+            ("E", "erg hold"),
+            ("N/P", "step"),
+            ("Q", "finish"),
+            ("1", "main"),
+        ],
+        Screen::Database => &[
+            ("\u{2190}/\u{2192}", "tab"),
+            ("\u{2191}/\u{2193}", "select"),
+            ("Enter", "open"),
+        ],
+        Screen::MakeWorkout => &[
+            ("\u{2191}/\u{2193}", "row"),
+            ("\u{2190}/\u{2192}", "\u{00b1}30s"),
+            ("+/-", "power"),
+            ("A", "add"),
+            ("X", "delete"),
+            ("E", "rename"),
+            ("Enter", "start"),
+            ("Esc", "back"),
+        ],
+        Screen::Settings => &[
+            ("\u{2191}/\u{2193}", "field"),
+            ("\u{2190}/\u{2192}", "change"),
+            ("Enter", "edit/apply"),
+            ("Esc", "back"),
+        ],
+        Screen::Devices => &[
+            ("\u{2191}/\u{2193}", "panel"),
+            ("Enter", "rescan"),
+            ("Esc", "back"),
+        ],
+        Screen::Stats => &[("\u{2191}/\u{2193}", "tab"), ("Esc", "back")],
+        Screen::SessionDetail => &[("Esc", "back")],
+    };
+
+    let mut spans: Vec<Span> = Vec::new();
+    for (i, (key, label)) in hints.iter().enumerate() {
+        if i > 0 {
+            spans.push(sep.clone());
+        }
+        spans.push(Span::styled(format!("{key} "), key_style));
+        spans.push(Span::styled(*label, label_style));
+    }
+    Paragraph::new(Line::from(spans))
+}
+
+/// Clear an overlay rect but keep the palette background instead of the
+/// terminal default (otherwise popups punch a black hole in themed palettes).
+fn clear_overlay(frame: &mut Frame, area: Rect, app: &App) {
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        Block::default().style(Style::default().bg(app.settings.palette().base)),
+        area,
+    );
+}
+
+/// Home screen
+fn home_draw(frame: &mut Frame, area: Rect, app: &App) {
     let livedata = &app.livedata;
     let userdata = app.userdata();
-    let selected = app.selections().main();
-    let (conn_name, conn_state) = app.connection();
 
-    // --- Theme (Palette-driven) ---
+    // --- Theme ---
     let palette = app.settings.palette();
     let accent_red = palette.red;
     let accent_blue = palette.accent;
     let dim = palette.muted;
 
     // --- Layout ---
-    // [ status bar (full width) ]
     // [ pinned menu | BigText logo + info panel ]
-    // [ keybind bar (full width) ]
-    let [status_area, body_area, keys_area] = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Min(10),
-            Constraint::Length(2),
-        ])
-        .areas(area);
-
-    let [menu_area, content_area] = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(24), Constraint::Min(20)])
-        .areas(body_area);
+    // (Key hints live in the global footer.)
 
     let [logo_area, info_area] = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(9), Constraint::Min(1)])
-        .areas(content_area);
+        .areas(area);
+
     let [info_area, suggestion_area] = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(1), Constraint::Length(6)])
         .areas(info_area);
 
     // --- Status bar ---
-    let conn_style = match &conn_state {
-        BleUiState::Connected => palette.green,
-        BleUiState::Error(_) => palette.red,
-        _ => palette.muted,
-    };
     let workout_label = match app.workout() {
         Some(w) => {
             let name = w.name.clone().unwrap_or_else(|| "Workout".to_string());
@@ -494,111 +554,6 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         None => "none".to_string(),
     };
     let ftp = userdata.ftp();
-    let strava_label = if app.strava_connected {
-        "Strava: connected".to_string()
-    } else {
-        "Strava: not linked".to_string()
-    };
-    let status_lines = vec![
-        Line::from(vec![
-            Span::styled(" Trainer:  ", Style::default().fg(dim)),
-            Span::styled(conn_name.clone(), Style::default().fg(palette.text)),
-            Span::styled(
-                format!(" [{}]", conn_state.label()),
-                Style::default().fg(conn_style).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("   |   Workout:  ", Style::default().fg(dim)),
-            Span::styled(workout_label.clone(), Style::default().fg(palette.text)),
-            Span::styled("   |   FTP ", Style::default().fg(dim)),
-            Span::styled(
-                ftp.to_string(),
-                Style::default()
-                    .fg(palette.magenta)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("Strava:  ", Style::default().fg(dim)),
-            Span::styled(
-                strava_label,
-                if app.strava_connected {
-                    Style::default().fg(palette.green)
-                } else {
-                    Style::default().fg(dim)
-                },
-            ),
-            if let Some(msg) = &app.strava_status {
-                Span::styled(format!("  ({msg})"), Style::default().fg(dim))
-            } else {
-                Span::styled("", Style::default().fg(dim))
-            },
-            Span::styled("   |   ", Style::default().fg(dim)),
-            Span::styled(
-                format!("Last: {}W / {}bpm", livedata.crnt_pwr, livedata.crnt_hr),
-                if livedata.crnt_pwr > 0 {
-                    Style::default().fg(palette.text)
-                } else {
-                    Style::default().fg(dim)
-                },
-            ),
-        ]),
-    ];
-    let status_block = Block::default()
-        .title(" STATUS ")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(accent_blue));
-    frame.render_widget(
-        Paragraph::new(status_lines).block(status_block),
-        status_area,
-    );
-
-    // --- Left pinned menu ---
-    let menu_items: Vec<(&str, MainSelection)> = vec![
-        ("START NEW RIDE", MainSelection::NewRide),
-        ("CONTROL PANEL", MainSelection::Control),
-        ("WORKOUTS", MainSelection::Workouts),
-        ("MAKE WORKOUT", MainSelection::MakeWorkout),
-        ("SETTINGS", MainSelection::Settings),
-        ("DEVICES", MainSelection::Devices),
-        ("STATS", MainSelection::Stats),
-        ("QUIT", MainSelection::Quit),
-    ];
-
-    let mut menu_lines: Vec<Line> = Vec::new();
-    for (label, sel) in &menu_items {
-        let is_selected = *sel == *selected;
-        let style = if is_selected {
-            Style::default()
-                .fg(palette.text)
-                .bg(palette.secondary)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(dim)
-        };
-        menu_lines.push(Line::from(Span::styled(format!("  {label}  "), style)));
-    }
-
-    // New-rider onboarding hint below the menu items.
-    if !app.has_ride_history && !matches!(app.ble, BleUiState::Connected) {
-        menu_lines.push(Line::from(""));
-        menu_lines.push(Line::from(Span::styled(
-            "NEW RIDER?  Ramp Test:",
-            Style::default().fg(dim),
-        )));
-        menu_lines.push(Line::from(Span::styled(
-            "Database → Workouts → Ramp Test",
-            Style::default().fg(accent_blue),
-        )));
-    }
-
-    let menu_block = Block::default()
-        .title(" MENU ")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(accent_blue));
-    frame.render_widget(Paragraph::new(menu_lines), menu_block.inner(menu_area));
-    frame.render_widget(menu_block, menu_area);
 
     // --- Right content: BigText logo + info panel ---
     let logo = BigText::builder()
@@ -726,41 +681,6 @@ fn main_draw(frame: &mut Frame, area: Rect, app: &App) {
         ),
         suggestion_area,
     );
-
-    // --- Keybind bar ---
-    let keybinds = Line::from(vec![
-        Span::styled("↑/↓  pick   ", Style::default().fg(dim)),
-        Span::styled(
-            "Enter",
-            Style::default()
-                .fg(palette.text)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  start   ", Style::default().fg(dim)),
-        Span::styled(
-            "d",
-            Style::default()
-                .fg(palette.text)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  workouts   ", Style::default().fg(dim)),
-        Span::styled(
-            "w",
-            Style::default()
-                .fg(palette.text)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  builder   ", Style::default().fg(dim)),
-        Span::styled(
-            "s",
-            Style::default()
-                .fg(palette.text)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  settings   ", Style::default().fg(dim)),
-    ])
-    .alignment(Alignment::Center);
-    frame.render_widget(keybinds, keys_area);
 }
 
 /// Idle "ready" panel for the Control screen: shown whenever no ride is in
@@ -833,15 +753,15 @@ fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         ]),
         Line::from(""),
         Line::from(Span::styled(
-            "Start a ride:  Enter / Space   ·   Pick a workout:  Database (d)",
+            "Start a ride:  Enter / Space   ·   Pick a workout:  Database (3)",
             Style::default().fg(subtext),
         )),
         Line::from(Span::styled(
-            "Pair a trainer:  Settings (s) → Bluetooth → Enter to scan",
+            "Pair a trainer:  Settings (5) → Bluetooth → Enter to scan",
             Style::default().fg(subtext),
         )),
         Line::from(Span::styled(
-            "Back:  m   ·   Keybinds:  ?",
+            "Main page:  1   ·   Keybinds:  ?",
             Style::default().fg(muted),
         ))
         .alignment(Alignment::Center),
@@ -1773,7 +1693,7 @@ fn active_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     // Paused banner — centered over the control panel when ride is paused.
     if app.ride == RideState::Paused {
         let banner_area = centered_rect(42, 14, area);
-        frame.render_widget(Clear, banner_area);
+        clear_overlay(frame, banner_area, app);
         let banner = Paragraph::new(vec![
             Line::from(Span::styled(
                 "  PAUSED  ",
@@ -3488,14 +3408,29 @@ fn stats_draw(frame: &mut Frame, main_area: Rect, app: &App) {
 /// Main drawing function
 pub fn draw(frame: &mut Frame, app: &App) {
     let full = frame.area();
-    let footer = footer(app.screen(), app);
-    let [main_area, footer_area] =
-        Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(frame.area());
+    let palette = app.settings.palette();
 
+    // Paint the palette background first, otherwise every cell the app does
+    // not explicitly style stays the terminal default (black in PowerShell).
+    frame.render_widget(
+        Block::default().style(Style::default().bg(palette.base).fg(palette.text)),
+        full,
+    );
+
+    let header = header(app.screen(), app);
+    let footer = footer(app.screen(), app);
+    let [header_area, main_area, footer_area] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ])
+    .areas(full);
+
+    frame.render_widget(header, header_area);
     frame.render_widget(footer, footer_area);
 
     match app.screen() {
-        Screen::Main => main_draw(frame, main_area, app),
+        Screen::Main => home_draw(frame, main_area, app),
         Screen::Control => active_control_draw(frame, main_area, app),
         Screen::Database => database_draw(frame, main_area, app),
         Screen::Settings => settings_draw(frame, main_area, app),
@@ -3509,7 +3444,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         let palette = app.settings.palette();
         let banner_area = Rect {
             x: full.x,
-            y: full.y,
+            y: full.y + full.height.saturating_sub(1),
             width: full.width,
             height: 1,
         };

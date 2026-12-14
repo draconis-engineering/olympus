@@ -48,12 +48,11 @@ pub enum MainSelection {
     Settings,
     Devices,
     Stats,
-    Quit,
 }
 
 impl MainSelection {
     /// All variants, in display order (first = top of the menu).
-    pub(crate) const ALL: [MainSelection; 8] = [
+    pub(crate) const ALL: [MainSelection; 7] = [
         MainSelection::NewRide,
         MainSelection::Control,
         MainSelection::Workouts,
@@ -61,7 +60,6 @@ impl MainSelection {
         MainSelection::Settings,
         MainSelection::Devices,
         MainSelection::Stats,
-        MainSelection::Quit,
     ];
 
     #[allow(dead_code)]

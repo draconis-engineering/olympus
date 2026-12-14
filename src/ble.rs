@@ -1,5 +1,7 @@
+// ----------------------------------------------------------
 /*
-* BLE connectivity module for Olympus - Handles trainer/sensor connection via btleplug.
+* BLE connectivity module for Olympus
+* Handles trainer/sensor connection via btleplug.
 * Copyright (C) 2026 Simon Stordal Amundgård
 *
 * This program is free software: you can redistribute it and/or modify
@@ -28,6 +30,7 @@
 * modern BLE smart trainer is driven end-to-end, with an
 * optional second peripheral for a heart-rate strap.
 */
+// ----------------------------------------------------------
 
 use btleplug::api::{
     Central, CharPropFlags, Characteristic, Manager as _, Peripheral as _, ScanFilter,
@@ -49,7 +52,8 @@ const FMS_UUID: Uuid = uuid_from_u16(0x1826); // Fitness Machine Service
 const HRS_UUID: Uuid = uuid_from_u16(0x180D); // Heart Rate Service
 const HRM_UUID: Uuid = uuid_from_u16(0x2A37); // Heart Rate Measurement (characteristic)
 const FMCP_UUID: Uuid = uuid_from_u16(0x2AD9); // Fitness Machine Control Point
-const _CSC_UUID: Uuid = uuid_from_u16(0x1816); // Cycling Speed & Cadence
+#[allow(dead_code)]
+const CSC_UUID: Uuid = uuid_from_u16(0x1816); // Cycling Speed & Cadence
 const CSC_MEASUREMENT_UUID: Uuid = uuid_from_u16(0x2A5B); // CSC Measurement
 
 /// Tracks cumulative crank revolutions + last event time across notifications
@@ -156,7 +160,7 @@ pub struct Telemetry {
 
 /// Commands the UI can send back to the BLE driver.
 #[derive(Debug, Clone, PartialEq)]
-pub enum BleCommand {
+pub enum BLECommand {
     /// Set trainer target power / ERG level in watts.
     SetTargetPower(u16),
     /// Ask the driver to (re)scan and connect to the configured trainer.
@@ -169,7 +173,7 @@ pub enum BleCommand {
 /// drives both the FTMS trainer and the optional HR strap: `Connected` carries
 /// the display name of each device that is currently paired (`None` = not present).
 #[derive(Debug, Clone, PartialEq)]
-pub enum BleState {
+pub enum BLEState {
     Idle,
     Scanning,
     Connecting,
@@ -251,10 +255,10 @@ pub struct BleDriver {
     /// Incoming telemetry samples.
     pub rx: Receiver<Telemetry>,
     /// Send commands (target power, scan, disconnect) to the driver.
-    pub cmd_tx: Sender<BleCommand>,
+    pub cmd_tx: Sender<BLECommand>,
     /// Endpoint for the driver to report its connection state.
-    pub state_rx: Receiver<BleState>,
-    pub state_tx: Sender<BleState>,
+    pub state_rx: Receiver<BLEState>,
+    pub state_tx: Sender<BLEState>,
     /// Peripherals seen during the latest scan (trainers + HR straps).
     pub devices_rx: Receiver<Vec<DiscoveredDevice>>,
 }
@@ -290,27 +294,27 @@ pub fn start_driver(wheel_circumference_m: f32) -> BleDriver {
 /// and the scan restarts so a lost strap or trainer reconnects cleanly.
 async fn driver_loop(
     tel_tx: Sender<Telemetry>,
-    mut cmd_rx: Receiver<BleCommand>,
-    state_tx: Sender<BleState>,
+    mut cmd_rx: Receiver<BLECommand>,
+    state_tx: Sender<BLEState>,
     dev_tx: Sender<Vec<DiscoveredDevice>>,
     wheel_circumference_m: f32,
 ) {
-    let state_send = |s: BleState| {
+    let state_send = |s: BLEState| {
         let _ = state_tx.try_send(s.clone());
     };
 
-    state_send(BleState::Idle);
+    state_send(BLEState::Idle);
 
     // Reconnect loop: scan, connect the trainer + (optional) strap, then drive
     // both until either disconnects, then start over.
     loop {
-        state_send(BleState::Scanning);
+        state_send(BLEState::Scanning);
         let (trainer, strap) = match find_sensors(&dev_tx).await {
             Ok(found) => found,
             Err(e) => {
-                state_send(BleState::Error(format!("BLE error: {e}")));
+                state_send(BLEState::Error(format!("BLE error: {e}")));
                 time::sleep(Duration::from_secs(2)).await;
-                state_send(BleState::Scanning);
+                state_send(BLEState::Scanning);
                 continue;
             }
         };
@@ -319,12 +323,12 @@ async fn driver_loop(
             // Nothing to read — report idle and rescan shortly. Olympus never
             // emits made-up telemetry; without sensors the UI shows an idle
             // panel instead of fake numbers.
-            state_send(BleState::Idle);
+            state_send(BLEState::Idle);
             time::sleep(Duration::from_secs(2)).await;
             continue;
         }
 
-        state_send(BleState::Connecting);
+        state_send(BLEState::Connecting);
 
         // ---- Trainer slot -------------------------------------------------
         let mut trainer_p = trainer;
@@ -339,7 +343,7 @@ async fn driver_loop(
                 .and_then(|pr| pr.local_name);
             match p.discover_services().await {
                 Ok(_) => trainer_subscriptions = subscribe_all(p, &tel_tx).await,
-                Err(e) => state_send(BleState::Error(format!("service discovery failed: {e}"))),
+                Err(e) => state_send(BLEState::Error(format!("service discovery failed: {e}"))),
             }
         }
 
@@ -361,7 +365,7 @@ async fn driver_loop(
             }
         }
 
-        state_send(BleState::Connected {
+        state_send(BLEState::Connected {
             trainer: trainer_name.clone(),
             strap: strap_name.clone(),
         });
@@ -374,7 +378,7 @@ async fn driver_loop(
                     log::warn!("trainer notifications unavailable: {e}, dropping trainer");
                     trainer_p = None;
                     trainer_name = None;
-                    state_send(BleState::Connected {
+                    state_send(BLEState::Connected {
                         trainer: None,
                         strap: strap_name.clone(),
                     });
@@ -390,7 +394,7 @@ async fn driver_loop(
                     log::warn!("strap notifications unavailable: {e}, dropping strap");
                     strap_p = None;
                     strap_name = None;
-                    state_send(BleState::Connected {
+                    state_send(BLEState::Connected {
                         trainer: trainer_name.clone(),
                         strap: None,
                     });
@@ -428,7 +432,7 @@ async fn driver_loop(
                             log::warn!("trainer stream ended, dropping trainer");
                             trainer_p = None;
                             trainer_name = None;
-                            state_send(BleState::Connected {
+                            state_send(BLEState::Connected {
                                 trainer: None,
                                 strap: strap_name.clone(),
                             });
@@ -457,7 +461,7 @@ async fn driver_loop(
                             // trainer-side HR through again (fallback).
                             strap_hr_active = false;
                             strap_stream = futures::stream::pending().boxed();
-                            state_send(BleState::Connected {
+                            state_send(BLEState::Connected {
                                 trainer: trainer_name.clone(),
                                 strap: None,
                             });
@@ -467,7 +471,7 @@ async fn driver_loop(
                 // Commands from the UI.
                 cmd = cmd_rx.recv() => {
                     match cmd {
-                        Some(BleCommand::SetTargetPower(w)) => {
+                        Some(BLECommand::SetTargetPower(w)) => {
                             // Without a trainer there is nothing to command.
                             let Some(p) = trainer_p.as_ref() else {
                                 continue;
@@ -489,19 +493,19 @@ async fn driver_loop(
                             match ramp_target(p, &trainer_subscriptions, prev, w).await {
                                 Ok(()) => {}
                                 Err(e) => {
-                                    state_send(BleState::Error(format!("ERG failed: {e}")));
+                                    state_send(BLEState::Error(format!("ERG failed: {e}")));
                                     break;
                                 }
                             }
                         }
-                        Some(BleCommand::Disconnect) | Some(BleCommand::Scan) => {
+                        Some(BLECommand::Disconnect) | Some(BLECommand::Scan) => {
                             if let Some(p) = trainer_p.as_ref() {
                                 let _ = p.disconnect().await;
                             }
                             if let Some(p) = strap_p.as_ref() {
                                 let _ = p.disconnect().await;
                             }
-                            state_send(BleState::Idle);
+                            state_send(BLEState::Idle);
                             break;
                         }
                         None => break,
@@ -521,12 +525,12 @@ async fn driver_loop(
                         .map(|t| t.elapsed() > Duration::from_secs(30))
                         .unwrap_or(false);
                     if stale {
-                        state_send(BleState::Error(
+                        state_send(BLEState::Error(
                             "Trainer silent — reconnecting".into(),
                         ));
                         break;
                     }
-                    state_send(BleState::Connected {
+                    state_send(BLEState::Connected {
                         trainer: trainer_name.clone(),
                         strap: strap_name.clone(),
                     });
@@ -882,11 +886,11 @@ mod tests {
 
     #[test]
     fn ble_state_matches() {
-        let a = BleState::Connected {
+        let a = BLEState::Connected {
             trainer: Some("Tacx Flux S2".into()),
             strap: Some("Polar H10".into()),
         };
-        let b = BleState::Connected {
+        let b = BLEState::Connected {
             trainer: Some("Tacx Flux S2".into()),
             strap: Some("Polar H10".into()),
         };
