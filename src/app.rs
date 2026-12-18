@@ -19,12 +19,11 @@
 use super::data::UserProfile;
 use super::erg::{Workout, WorkoutStep};
 use super::math;
-use super::nav::{MainSelection, Selections};
+use super::nav::Selections;
 
 use crossterm::event::KeyCode;
 
 // Live data from device
-#[allow(dead_code)]
 pub struct LiveData {
     // Power
     pub crnt_pwr: u16,
@@ -151,6 +150,12 @@ impl LiveData {
         if vel > self.max_vel {
             self.max_vel = vel;
         }
+    }
+}
+
+impl Default for LiveData {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -1215,57 +1220,13 @@ impl App {
         Action::Continue
     }
 
-    /// Arrow-key menu navigation plus Enter handling for the Main screen.
+    /// Main-screen keys not covered by global shortcuts.
     fn handle_nav_key(&mut self, key_code: KeyCode) -> Action {
         match key_code {
-            KeyCode::Up => {
-                self.selections.prev(self.screen);
+            KeyCode::Enter if self.screen == Screen::Main => {
+                self.start_ride(true);
                 Action::Continue
             }
-            KeyCode::Down => {
-                self.selections.next(self.screen);
-                Action::Continue
-            }
-            KeyCode::Enter => match self.screen {
-                Screen::Main => match *self.selections().main() {
-                    MainSelection::NewRide => {
-                        self.start_ride(true);
-                        Action::Continue
-                    }
-                    MainSelection::Control => {
-                        // Navigate to the live panel; the idle screen starts
-                        // a ride only when the user asks for one.
-                        self.screen = Screen::Control;
-                        Action::Continue
-                    }
-                    MainSelection::Workouts => {
-                        self.screen = Screen::Database;
-                        self.load_database();
-                        Action::Continue
-                    }
-                    MainSelection::MakeWorkout => {
-                        self.screen = Screen::MakeWorkout;
-                        Action::Continue
-                    }
-                    MainSelection::Settings => {
-                        self.refresh_strava();
-                        self.settings.focus = crate::nav::Focus::Sidebar;
-                        self.screen = Screen::Settings;
-                        Action::Continue
-                    }
-                    MainSelection::Devices => {
-                        self.settings.focus = crate::nav::Focus::Sidebar;
-                        self.screen = Screen::Devices;
-                        Action::Continue
-                    }
-                    MainSelection::Stats => {
-                        self.load_stats();
-                        self.screen = Screen::Stats;
-                        Action::Continue
-                    }
-                },
-                _ => Action::Continue,
-            },
             _ => Action::Continue,
         }
     }
@@ -1832,7 +1793,7 @@ impl App {
         // If a quit confirmation is showing, only the confirm/cancel keys
         // are honored; everything else is ignored until it's dismissed.
         if self.confirm_quit {
-            match key_code {
+            return match key_code {
                 KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => Action::Quit,
                 KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
                     self.confirm_quit = false;
@@ -1897,14 +1858,12 @@ impl App {
                 return Action::Continue;
             }
 
-            // BREAKS HERE / QUITTING DOESNT WORK PROPERLY
-            KeyCode::Char('q') => {
+            KeyCode::Char('q') | KeyCode::Char('Q') if self.screen != Screen::Control => {
                 if self.settings.confirm_quit {
                     self.confirm_quit = true;
                     return Action::Continue;
-                } else {
-                    return Action::Quit;
                 }
+                return Action::Quit;
             }
             _ => {}
         }
@@ -2141,7 +2100,7 @@ mod tests {
     /// guards against rework accidentally deleting a whole section while the
     /// smoke test still passes on the remaining chrome.
     #[test]
-    fn main_screen_keeps_menu_and_header() {
+    fn main_screen_keeps_header_and_core_cards() {
         use ratatui::Terminal;
         use ratatui::backend::TestBackend;
 
@@ -2161,10 +2120,8 @@ mod tests {
             text.push('\n');
         }
 
-        assert!(text.contains("MENU"), "pinned menu block missing");
-        assert!(text.contains("START NEW RIDE"), "menu items missing");
-        assert!(text.contains("MAKE WORKOUT"), "builder entry missing");
-        assert!(text.contains("3 Database"), "numbered header missing");
+        assert!(text.contains("Database"), "numbered header missing");
+        assert!(text.contains("FTP:"), "status info missing");
     }
 
     #[test]
@@ -2377,34 +2334,39 @@ mod tests {
     #[test]
     fn quit_confirmation_flow() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        // Drive the Main menu down to "Quit" and press Enter.
-        for _ in 0..(MainSelection::ALL.len() - 1) {
-            app.handle_key_press(KeyCode::Down);
-        }
-        assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Continue);
+        assert_eq!(app.handle_key_press(KeyCode::Char('q')), Action::Continue);
         assert!(app.confirm_quit);
+        assert_eq!(app.screen, Screen::Main);
+        assert_eq!(app.ride, RideState::Idle);
 
         // 'y' confirms and returns Quit.
         assert_eq!(app.handle_key_press(KeyCode::Char('y')), Action::Quit);
 
         // 'n' / Esc dismiss and do NOT quit.
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        for _ in 0..(MainSelection::ALL.len() - 1) {
-            app.handle_key_press(KeyCode::Down);
-        }
-        app.handle_key_press(KeyCode::Enter);
+        app.handle_key_press(KeyCode::Char('q'));
         assert_eq!(app.handle_key_press(KeyCode::Char('n')), Action::Continue);
         assert!(!app.confirm_quit);
+        assert_eq!(app.screen, Screen::Main);
     }
 
     #[test]
     fn new_ride_from_main_starts_on_control() {
         let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
-        // Select "New Ride" (index 0) and press Enter.
         app.handle_key_press(KeyCode::Enter);
         assert_eq!(app.ride, RideState::Running);
         assert_eq!(app.screen, Screen::Control);
         assert!(app.is_recording());
+    }
+
+    #[test]
+    fn main_arrows_do_not_navigate_hidden_menu() {
+        let mut app = App::new(LiveData::new(), UserData::new(UserProfile::default()));
+        app.handle_key_press(KeyCode::Down);
+        app.handle_key_press(KeyCode::Down);
+        app.handle_key_press(KeyCode::Enter);
+        assert_eq!(app.screen, Screen::Control);
+        assert_eq!(app.ride, RideState::Running);
     }
 
     #[test]
@@ -2988,13 +2950,13 @@ mod tests {
 
         // Preference on: quitting opens the confirm dialog instead of exiting.
         app.settings.confirm_quit = true;
-        assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Continue);
+        assert_eq!(app.handle_key_press(KeyCode::Char('q')), Action::Continue);
         assert!(app.confirm_quit);
 
         // Preference off: quitting is immediate.
         app.confirm_quit = false;
         app.settings.confirm_quit = false;
-        assert_eq!(app.handle_key_press(KeyCode::Enter), Action::Quit);
+        assert_eq!(app.handle_key_press(KeyCode::Char('q')), Action::Quit);
     }
 
     #[test]

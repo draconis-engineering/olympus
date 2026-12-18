@@ -16,28 +16,16 @@
 * along with this program.  If not, see http://www.gnu.org/licenses.
 */
 
-mod app;
-mod ble;
-mod boot;
-mod cli;
-mod color;
-mod data;
-mod erg;
-mod fit;
-mod math;
-mod nav;
-mod render;
-mod strava;
-mod update;
-
-use app::{Action, App, BleUiState, LiveData, UserData};
-use ble::BLEState;
-use boot::{init, restore};
 use chrono::Utc;
-use cli::handle_cli_args;
 use crossterm::event::{Event, KeyEventKind};
-use fit::{FitWriter, RecordSample};
-use render::draw;
+use olympus::app::{Action, App, BleUiState, LiveData, UserData};
+use olympus::ble::{self, BLEState};
+use olympus::boot::{init, restore};
+use olympus::cli::{self, handle_cli_args};
+use olympus::data;
+use olympus::fit::{FitWriter, RecordSample};
+use olympus::render::draw;
+use olympus::{strava, update};
 use std::io;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -177,7 +165,7 @@ async fn main() -> io::Result<()> {
     let fps = Duration::from_secs_f64(1.0 / 60.0);
 
     // ---- BLE driver -------------------------------------------------------
-    let ble::BleDriver {
+    let ble::BLEDriver {
         mut rx,
         cmd_tx,
         mut state_rx,

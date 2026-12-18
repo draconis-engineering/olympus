@@ -52,8 +52,6 @@ const FMS_UUID: Uuid = uuid_from_u16(0x1826); // Fitness Machine Service
 const HRS_UUID: Uuid = uuid_from_u16(0x180D); // Heart Rate Service
 const HRM_UUID: Uuid = uuid_from_u16(0x2A37); // Heart Rate Measurement (characteristic)
 const FMCP_UUID: Uuid = uuid_from_u16(0x2AD9); // Fitness Machine Control Point
-#[allow(dead_code)]
-const CSC_UUID: Uuid = uuid_from_u16(0x1816); // Cycling Speed & Cadence
 const CSC_MEASUREMENT_UUID: Uuid = uuid_from_u16(0x2A5B); // CSC Measurement
 
 /// Tracks cumulative crank revolutions + last event time across notifications
@@ -248,8 +246,7 @@ fn classify(services: &[Uuid], name: Option<&str>) -> Option<SensorRole> {
 }
 
 /// Result of running the BLE driver: a task handle plus channels.
-#[allow(dead_code)]
-pub struct BleDriver {
+pub struct BLEDriver {
     /// Handle to the spawned async task that owns the BLE stack.
     pub task: tokio::task::JoinHandle<()>,
     /// Incoming telemetry samples.
@@ -264,7 +261,7 @@ pub struct BleDriver {
 }
 
 /// Starts the BLE driver task. Returns a handle plus live channels.
-pub fn start_driver(wheel_circumference_m: f32) -> BleDriver {
+pub fn start_driver(wheel_circumference_m: f32) -> BLEDriver {
     let (tel_tx, tel_rx) = mpsc::channel(256);
     let (cmd_tx, cmd_rx) = mpsc::channel(32);
     let (state_tx, state_rx) = mpsc::channel(16);
@@ -278,7 +275,7 @@ pub fn start_driver(wheel_circumference_m: f32) -> BleDriver {
         wheel_circumference_m,
     ));
 
-    BleDriver {
+    BLEDriver {
         task,
         rx: tel_rx,
         cmd_tx,

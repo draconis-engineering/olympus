@@ -16,7 +16,7 @@
 * along with this program. If not, see http://www.gnu.org/licenses.
 */
 
-use std::time::Instant;
+use chrono::Local;
 
 use super::app::{App, BleUiState, DatabaseTab, RideState, Screen, SettingsField};
 use super::ble::DeviceRole;
@@ -25,7 +25,6 @@ use super::data;
 use super::math::{coggan_pwr_model, zone2color};
 use super::nav::{DevicesSelection, Focus, SettingsSelection};
 use super::strava;
-use tui_big_text::{BigText, PixelSize};
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Flex, Layout, Margin, Rect};
@@ -35,6 +34,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Axis, Block, BorderType, Borders, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Wrap,
 };
+use tui_big_text::{BigText, PixelSize};
 
 // ====================================
 // --------- Helper Functions ---------
@@ -424,7 +424,7 @@ fn header(current: Screen, app: &App) -> Paragraph<'static> {
         other => other,
     };
     let pages: [(u8, &str, Screen); 7] = [
-        (1, "Main Page", Screen::Main),
+        (1, "Home Page", Screen::Main),
         (2, "Control", Screen::Control),
         (3, "Database", Screen::Database),
         (4, "Make Workout", Screen::MakeWorkout),
@@ -436,11 +436,14 @@ fn header(current: Screen, app: &App) -> Paragraph<'static> {
     for (n, label, screen) in pages {
         let style = if screen == current { active } else { inactive };
         spans.push(Span::styled(format!(" {n} {label} "), style));
-        spans.push(Span::styled(format!(" | "), inactive));
+        spans.push(Span::styled(" | ", inactive));
     }
     spans.push(Span::styled(format!(" {} ", app.user()), user_style));
     spans.push(Span::styled(" | ".to_string(), inactive));
-    spans.push(Span::styled(format!(" {:?} ", Instant::now()), inactive));
+    spans.push(Span::styled(
+        format!(" {} ", Local::now().format("%H:%M:%S")),
+        inactive,
+    ));
     Paragraph::new(Line::from(spans))
 }
 
@@ -456,9 +459,10 @@ fn footer(current: Screen, app: &App) -> Paragraph<'static> {
 
     let hints: &[(&str, &str)] = match current {
         Screen::Main => &[
-            ("\u{2191}/\u{2193}", "select"),
-            ("Enter", "open"),
+            ("1-7", "pages"),
+            ("Enter", "start ride"),
             ("G", "suggested"),
+            ("Q", "quit"),
             ("?", "help"),
         ],
         Screen::Control => &[
@@ -532,12 +536,16 @@ fn home_draw(frame: &mut Frame, area: Rect, app: &App) {
     let dim = palette.muted;
 
     // --- Layout ---
-    // [ pinned menu | BigText logo + info panel ]
-    // (Key hints live in the global footer.)
+    // [ logo + info panel ] (page shortcuts in header, key hints in footer)
 
-    let [logo_area, info_area] = Layout::default()
+    // One-line padding between header and logo
+    let [_, logo_area, info_area] = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(9), Constraint::Min(1)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(8),
+            Constraint::Min(1),
+        ])
         .areas(area);
 
     let [info_area, suggestion_area] = Layout::default()
@@ -566,7 +574,7 @@ fn home_draw(frame: &mut Frame, area: Rect, app: &App) {
 
     let info_lines = vec![
         Line::from(Span::styled(
-            "Free open-source turbo trainer — by Draconis",
+            "By Triathletes / For Triathletes",
             Style::default().fg(accent_blue),
         ))
         .alignment(Alignment::Center),
@@ -601,6 +609,25 @@ fn home_draw(frame: &mut Frame, area: Rect, app: &App) {
         .alignment(Alignment::Center),
     ];
     let mut info_lines = info_lines;
+    if !app.has_ride_history && !matches!(app.ble, BleUiState::Connected) {
+        info_lines.push(Line::from(""));
+        info_lines.push(
+            Line::from(Span::styled(
+                "NEW RIDER?  Ramp Test:",
+                Style::default()
+                    .fg(accent_blue)
+                    .add_modifier(Modifier::BOLD),
+            ))
+            .alignment(Alignment::Center),
+        );
+        info_lines.push(
+            Line::from(Span::styled(
+                "Database \u{2192} Workouts \u{2192} Ramp Test",
+                Style::default().fg(dim),
+            ))
+            .alignment(Alignment::Center),
+        );
+    }
     if !app.recent_sessions.is_empty() {
         info_lines.push(Line::from(""));
         info_lines.push(
@@ -632,49 +659,76 @@ fn home_draw(frame: &mut Frame, area: Rect, app: &App) {
     }
     frame.render_widget(Paragraph::new(info_lines), info_area);
 
-    // --- Suggested workout card (placeholder pick) ---
-    let suggestion_lines = match app.suggested_workout() {
-        Some(w) => {
-            let mm = w.duration_seconds / 60;
-            let ss = w.duration_seconds % 60;
+    // --- Suggested workout / onboarding hint ---
+    let show_onboarding = !app.has_ride_history && !matches!(app.ble, BleUiState::Connected);
+    let (suggestion_title, suggestion_lines) = if show_onboarding {
+        (
+            " Getting started ",
             vec![
                 Line::from(Span::styled(
-                    w.name.clone(),
+                    "NEW RIDER?  Ramp Test:",
+                    Style::default()
+                        .fg(accent_blue)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(vec![
+                    Span::styled("Start: ", Style::default().fg(dim)),
+                    Span::styled(
+                        "Database \u{2192} Workouts \u{2192} Ramp Test",
+                        Style::default().fg(palette.text),
+                    ),
+                ]),
+                Line::from(Span::styled(
+                    "Then set FTP in Settings (5).",
+                    Style::default().fg(dim),
+                )),
+            ],
+        )
+    } else {
+        let lines = match app.suggested_workout() {
+            Some(w) => {
+                let mm = w.duration_seconds / 60;
+                let ss = w.duration_seconds % 60;
+                vec![
+                    Line::from(Span::styled(
+                        w.name.clone(),
+                        Style::default()
+                            .fg(palette.text)
+                            .add_modifier(Modifier::BOLD),
+                    )),
+                    Line::from(vec![
+                        Span::styled(format!("{mm:02}:{ss:02}"), Style::default().fg(dim)),
+                        Span::styled("   TSS ", Style::default().fg(dim)),
+                        Span::styled(
+                            format!("{:.0}", w.tss),
+                            Style::default().fg(palette.magenta),
+                        ),
+                    ]),
+                    Line::from(Span::styled(
+                        "[g] start  -  placeholder pick (closest to 45 min)",
+                        Style::default().fg(accent_blue),
+                    )),
+                ]
+            }
+            None => vec![
+                Line::from(Span::styled(
+                    "No workouts found",
                     Style::default()
                         .fg(palette.text)
                         .add_modifier(Modifier::BOLD),
                 )),
-                Line::from(vec![
-                    Span::styled(format!("{mm:02}:{ss:02}"), Style::default().fg(dim)),
-                    Span::styled("   TSS ", Style::default().fg(dim)),
-                    Span::styled(
-                        format!("{:.0}", w.tss),
-                        Style::default().fg(palette.magenta),
-                    ),
-                ]),
                 Line::from(Span::styled(
-                    "[g] start  -  placeholder pick (closest to 45 min)",
-                    Style::default().fg(accent_blue),
+                    "Drop a .zwo / .erg file in data/workouts/",
+                    Style::default().fg(dim),
                 )),
-            ]
-        }
-        None => vec![
-            Line::from(Span::styled(
-                "No workouts found",
-                Style::default()
-                    .fg(palette.text)
-                    .add_modifier(Modifier::BOLD),
-            )),
-            Line::from(Span::styled(
-                "Drop a .zwo / .erg file in data/workouts/",
-                Style::default().fg(dim),
-            )),
-        ],
+            ],
+        };
+        (" Suggested today ", lines)
     };
     frame.render_widget(
         Paragraph::new(suggestion_lines).block(
             Block::default()
-                .title(" Suggested today ")
+                .title(suggestion_title)
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(accent_blue)),
@@ -689,18 +743,12 @@ fn home_draw(frame: &mut Frame, area: Rect, app: &App) {
 /// zeros.
 fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
     let palette = app.settings.palette();
-    let accent = palette.accent;
-    let muted = palette.muted;
-    let text = palette.text;
-    let subtext = palette.subtext;
-    let green = palette.green;
-    let red = palette.red;
 
     let (conn_name, conn_state) = app.connection();
     let conn_style = match &conn_state {
-        BleUiState::Connected => green,
-        BleUiState::Error(_) => red,
-        _ => muted,
+        BleUiState::Connected => palette.green,
+        BleUiState::Error(_) => palette.red,
+        _ => palette.muted,
     };
 
     let workout_note = match app.workout() {
@@ -715,7 +763,7 @@ fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         .title(" CONTROL PANEL ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(accent));
+        .border_style(Style::default().fg(palette.accent));
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -724,45 +772,47 @@ fn idle_control_draw(frame: &mut Frame, area: Rect, app: &App) {
         Line::from(""),
         Line::from(Span::styled(
             "  READY — NO RIDE IN PROGRESS  ",
-            Style::default().fg(text).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center),
         Line::from(""),
         Line::from(vec![
-            Span::styled("Trainer:  ", Style::default().fg(muted)),
-            Span::styled(conn_name, Style::default().fg(text)),
+            Span::styled("Trainer:  ", Style::default().fg(palette.muted)),
+            Span::styled(conn_name, Style::default().fg(palette.text)),
             Span::styled(
                 format!("  [{}]", conn_state.label()),
                 Style::default().fg(conn_style).add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
-            Span::styled("Strap:    ", Style::default().fg(muted)),
+            Span::styled("Strap:    ", Style::default().fg(palette.muted)),
             if app.strap_connected() {
-                Span::styled(app.strap_name.clone(), Style::default().fg(text))
+                Span::styled(app.strap_name.clone(), Style::default().fg(palette.text))
             } else {
                 Span::styled(
                     "none — HR from the trainer (if it reports one)",
-                    Style::default().fg(subtext),
+                    Style::default().fg(palette.subtext),
                 )
             },
         ]),
         Line::from(vec![
-            Span::styled("Workout:  ", Style::default().fg(muted)),
-            Span::styled(workout_note, Style::default().fg(subtext)),
+            Span::styled("Workout:  ", Style::default().fg(palette.muted)),
+            Span::styled(workout_note, Style::default().fg(palette.subtext)),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             "Start a ride:  Enter / Space   ·   Pick a workout:  Database (3)",
-            Style::default().fg(subtext),
+            Style::default().fg(palette.subtext),
         )),
         Line::from(Span::styled(
             "Pair a trainer:  Settings (5) → Bluetooth → Enter to scan",
-            Style::default().fg(subtext),
+            Style::default().fg(palette.subtext),
         )),
         Line::from(Span::styled(
             "Main page:  1   ·   Keybinds:  ?",
-            Style::default().fg(muted),
+            Style::default().fg(palette.muted),
         ))
         .alignment(Alignment::Center),
     ];

@@ -62,7 +62,6 @@ pub struct StravaToken {
     pub token_type: String,
 }
 
-#[allow(dead_code)]
 impl StravaToken {
     pub fn new(access_token: String, refresh_token: String, expires_in_secs: i64) -> Self {
         Self {
@@ -143,7 +142,6 @@ pub fn is_connected() -> bool {
 // ---------------------------------------------------------------------------
 
 /// Generate a PKCE verifier + S256 challenge pair. Returns (verifier, challenge).
-#[allow(dead_code)]
 pub fn generate_pkce() -> (String, String) {
     use oauth2::{PkceCodeChallenge, PkceCodeVerifier};
     // oauth2 generates a random verifier internally when we create a challenge.
@@ -156,7 +154,7 @@ pub fn generate_pkce() -> (String, String) {
     // Note: we generate verifier via random string above; challenge is SHA256.
     (verifier.secret().clone(), challenge.as_str().to_string())
 }
-#[allow(dead_code)]
+
 fn random_verifier_string() -> String {
     // 64 random bytes -> base64url -> 86 chars, within 43-128 spec.
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -193,7 +191,6 @@ fn getrandom_bytes(buf: &mut [u8]) -> Result<(), ()> {
 }
 
 /// Low-level PKCE S256 helper (used in tests to verify vectors deterministically).
-#[allow(dead_code)]
 pub fn pkce_challenge_s256(verifier: &str) -> String {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use sha2::{Digest, Sha256};
@@ -203,7 +200,6 @@ pub fn pkce_challenge_s256(verifier: &str) -> String {
 
 /// Build the Strava authorize URL for PKCE. `state` should be a random CSRF
 /// token the caller persists and checks on callback.
-#[allow(dead_code)]
 pub fn build_auth_url(
     client_id: &str,
     redirect_uri: &str,
@@ -274,7 +270,7 @@ pub fn enqueue_fit(fit_path: &Path) -> Result<(), String> {
     });
     save_queue(&q)
 }
-#[allow(dead_code)]
+
 pub fn dequeue_fit(fit_path: &str) {
     let mut q = load_queue();
     q.retain(|e| e.fit_path != fit_path);
@@ -286,7 +282,6 @@ pub fn dequeue_fit(fit_path: &str) {
 // ---------------------------------------------------------------------------
 
 /// Exchange an authorization `code` for a token (PKCE verifier required).
-#[allow(dead_code)]
 pub async fn exchange_code(
     client_id: &str,
     client_secret: &str,

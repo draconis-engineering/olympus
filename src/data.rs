@@ -236,7 +236,6 @@ pub fn load_settings() -> Settings {
 }
 
 /// Persist rider settings to JSON.
-#[allow(dead_code)]
 pub fn save_settings(settings: &Settings) -> Result<(), String> {
     if let Some(parent) = Path::new(SETTINGS_PATH).parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -392,7 +391,6 @@ pub fn _save_fit_session(
 
 /// One stored session row, as read back from the SQLite history.
 #[derive(Debug, Clone, Default)]
-#[allow(dead_code)]
 pub struct StoredSession {
     pub id: i64,
     pub filename: String,

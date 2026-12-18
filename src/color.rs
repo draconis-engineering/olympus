@@ -21,7 +21,6 @@ use serde::{Deserialize, Serialize};
 
 /// Available color themes. Stored in settings.json so the rider's choice
 /// persists across launches.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum PaletteName {
     #[default]
@@ -32,7 +31,6 @@ pub enum PaletteName {
     Nord,
 }
 
-#[allow(dead_code)]
 impl PaletteName {
     /// Human-readable label for the settings menu.
     pub const fn label(self) -> &'static str {
@@ -79,7 +77,6 @@ impl PaletteName {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     // Surfaces (Layered backgrounds)
@@ -106,7 +103,6 @@ pub struct Palette {
     pub gray: Color,    // Z1
 }
 
-#[allow(dead_code)]
 impl Palette {
     pub fn from_rgb_array(
         [

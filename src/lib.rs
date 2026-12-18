@@ -1,4 +1,13 @@
+pub mod app;
+pub mod ble;
+pub mod boot;
+pub mod cli;
+pub mod color;
+pub mod data;
+pub mod erg;
+pub mod fit;
+pub mod math;
+pub mod nav;
+pub mod render;
 pub mod strava;
 pub mod update;
-// Re-exported for helper binaries; main.rs keeps its own `mod` declarations
-// so the library stays lightweight. Add more modules here as needed.

@@ -39,43 +39,6 @@ fn wrap(index: usize, count: usize) -> usize {
 }
 
 #[derive(Default, Debug, PartialEq, Clone, Copy)]
-pub enum MainSelection {
-    #[default]
-    NewRide,
-    Control,
-    Workouts,
-    MakeWorkout,
-    Settings,
-    Devices,
-    Stats,
-}
-
-impl MainSelection {
-    /// All variants, in display order (first = top of the menu).
-    pub(crate) const ALL: [MainSelection; 7] = [
-        MainSelection::NewRide,
-        MainSelection::Control,
-        MainSelection::Workouts,
-        MainSelection::MakeWorkout,
-        MainSelection::Settings,
-        MainSelection::Devices,
-        MainSelection::Stats,
-    ];
-
-    #[allow(dead_code)]
-    pub fn next(&mut self) {
-        let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
-        *self = Self::ALL[wrap(cur + 1, Self::ALL.len())];
-    }
-
-    #[allow(dead_code)]
-    pub fn prev(&mut self) {
-        let cur = Self::ALL.iter().position(|v| v == self).unwrap_or(0);
-        *self = Self::ALL[wrap(cur + Self::ALL.len() - 1, Self::ALL.len())];
-    }
-}
-
-#[derive(Default, Debug, PartialEq, Clone, Copy)]
 pub enum ControlSelection {
     #[default]
     Main,
@@ -229,7 +192,6 @@ impl Focus {
 
 #[derive(PartialEq)]
 pub struct Selections {
-    pub main_select: MainSelection,
     pub control_select: ControlSelection,
     pub database_select: DatabaseSelection,
     pub settings_select: SettingsSelection,
@@ -240,17 +202,12 @@ pub struct Selections {
 impl Selections {
     pub fn new() -> Self {
         Self {
-            main_select: MainSelection::default(),
             control_select: ControlSelection::default(),
             database_select: DatabaseSelection::default(),
             settings_select: SettingsSelection::default(),
             devices_select: DevicesSelection::default(),
             stats_select: StatsSelection::default(),
         }
-    }
-
-    pub fn main(&self) -> &MainSelection {
-        &self.main_select
     }
 
     pub fn settings(&self) -> &SettingsSelection {
@@ -267,7 +224,7 @@ impl Selections {
 
     pub fn next(&mut self, screen: Screen) {
         match screen {
-            Screen::Main => self.main_select.next(),
+            Screen::Main => {}
             Screen::Control => self.control_select.next(),
             Screen::Database | Screen::SessionDetail => self.database_select.next(),
             Screen::Settings => self.settings_select.next(),
@@ -280,7 +237,7 @@ impl Selections {
 
     pub fn prev(&mut self, screen: Screen) {
         match screen {
-            Screen::Main => self.main_select.prev(),
+            Screen::Main => {}
             Screen::Control => self.control_select.prev(),
             Screen::Database | Screen::SessionDetail => self.database_select.prev(),
             Screen::Settings => self.settings_select.prev(),
@@ -291,25 +248,15 @@ impl Selections {
     }
 }
 
+impl Default for Selections {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn main_selection_wraps_without_panic() {
-        let mut s = MainSelection::default();
-        // Cycle forward several times beyond the length.
-        for _ in 0..(MainSelection::ALL.len() * 3 + 1) {
-            s.next();
-        }
-        assert_eq!(s, MainSelection::ALL[1 % MainSelection::ALL.len()]);
-
-        // Cycle backward.
-        for _ in 0..(MainSelection::ALL.len() * 3 + 1) {
-            s.prev();
-        }
-        assert_eq!(s, MainSelection::default());
-    }
 
     #[test]
     fn settings_selection_bounded() {
